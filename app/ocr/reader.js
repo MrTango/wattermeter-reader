@@ -325,6 +325,14 @@ export class Reader {
     return here;
   }
 
+  /** Tell if another digit also shows up when the box moves and grows more. */
+  _ambiguous(view, [x, y, w, h], digit) {
+    const shown = this.read(view, [0.85, 1, 1.2].flatMap((s) => linspace(-0.3, 0.3, 7).map((dy) =>
+      [x + (w - w * s) / 2, y + dy * h + (h - h * s) / 2, w * s, h * s])));
+    return range(NOT_A_DIGIT).some((k) =>
+      k !== digit && range(21).reduce((sum, i) => sum + shown[i * CLASSES + k], 0) >= 2.5);
+  }
+
   /** Check for a wheel at both ends of the row and none next to it. */
   _fits(view, row) {
     const count = row.boxes.length, flat = PROOF.map(Math.sign), across = [-0.2, 0, 0.2];
@@ -367,6 +375,10 @@ export class Reader {
     results.sort((a, b) => b.found - a.found || b.score - a.score);
     const [result = null, other] = results;
     // The network can be sure and wrong, but rarely in the same way for two placements
+    result?.digits.forEach((digit, i) => {
+      if (this._ambiguous(result.view, result.row.boxes[i], digit))
+        result.confidence[i] = Math.min(result.confidence[i], 0.5);
+    });
     const middle = ({ row, corners }, i) =>
       transform(homography(row.corners, corners), [[row.boxes[i][0] + row.digitW / 2, row.padY + row.rowH / 2]])[0];
     if (other) other.digits.forEach((digit, i) => {
