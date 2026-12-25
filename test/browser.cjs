@@ -114,9 +114,15 @@ const server = createServer((request, response) => {
   await shot("check-photo");
 
   await page.goto(`${address}#/message`);
-  await page.getByLabel("Nachricht").waitFor();
-  console.log(await page.getByLabel("Nachricht").inputValue());
+  await page.getByLabel("Nachricht", { exact: true }).waitFor();
+  console.log(await page.getByLabel("Nachricht", { exact: true }).inputValue());
   await page.getByLabel("WhatsApp-Nummer").fill("+49 170 1234567");
+  await page.getByLabel("Sprache der Nachricht").selectOption("ro");
+  assert.match(await page.getByLabel("Nachricht", { exact: true }).inputValue(), /^\*Index contor apă: Küche kalt\*[^]*Consum: \*6,490/);
+  await shot("message-romanian");
+  await page.reload();
+  assert.match(await page.getByLabel("Nachricht", { exact: true }).inputValue(), /^\*Index/, "the choice is kept");
+  await page.getByLabel("Sprache der Nachricht").selectOption("");
   await shot("message");
   await page.evaluate(() => (window.open = (url) => (window.opened = url)));
   await press("In WhatsApp öffnen");

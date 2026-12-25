@@ -29,10 +29,10 @@ const en = {
   newMeter: "new meter", month: "Month", consumption: "Consumption", incomplete: "incomplete",
   forWhom: "WhatsApp number (optional)", forWhomHint: "With country code, for example +49 170 1234567. Without it, you choose the chat in WhatsApp.",
   badNumber: "Please enter the number with its country code, for example +49.",
+  messageLanguage: "Language of the message", likeApp: "Same as the app",
   from: "Compare with", text: "Message", open: "Open in WhatsApp", share: "Share with photos", copy: "Copy text", copied: "Copied",
   needTwo: "The consumption needs two readings of a meter. The message has only the reading so far.",
   nothing: "Take a reading first.",
-  mTitle: "Water meter reading", mNumber: "No.", mNow: "Current", mBefore: "Previous", mUsed: "Consumption", mDays: "in {n} days", mDay: "in 1 day",
   language: "Language", auto: "Automatic", data: "Your data",
   dataText: "Everything is stored only on this phone. Uninstalling the app or clearing the browser data deletes it, so save a backup now and then.",
   export: "Save backup", import: "Load backup", imported: "{n} readings loaded", badBackup: "This file is not a backup of this app.",
@@ -68,10 +68,10 @@ const de = {
   newMeter: "neuer Zähler", month: "Monat", consumption: "Verbrauch", incomplete: "unvollständig",
   forWhom: "WhatsApp-Nummer (optional)", forWhomHint: "Mit Ländervorwahl, zum Beispiel +49 170 1234567. Ohne Nummer wählst du den Chat in WhatsApp.",
   badNumber: "Bitte die Nummer mit Ländervorwahl eingeben, zum Beispiel +49.",
+  messageLanguage: "Sprache der Nachricht", likeApp: "Wie die App",
   from: "Vergleichen mit", text: "Nachricht", open: "In WhatsApp öffnen", share: "Mit Fotos teilen", copy: "Text kopieren", copied: "Kopiert",
   needTwo: "Für den Verbrauch braucht ein Zähler zwei Zählerstände. Bis dahin enthält die Nachricht nur den Zählerstand.",
   nothing: "Bitte zuerst einen Zähler ablesen.",
-  mTitle: "Wasserzählerstand", mNumber: "Nr.", mNow: "Aktuell", mBefore: "Vorher", mUsed: "Verbrauch", mDays: "in {n} Tagen", mDay: "an 1 Tag",
   language: "Sprache", auto: "Automatisch", data: "Deine Daten",
   dataText: "Alles ist nur auf diesem Handy gespeichert. Beim Deinstallieren der App oder Löschen der Browserdaten geht es verloren. Speichere also ab und zu eine Sicherung.",
   export: "Sicherung speichern", import: "Sicherung laden", imported: "{n} Zählerstände geladen", badBackup: "Diese Datei ist keine Sicherung dieser App.",
@@ -90,10 +90,28 @@ export function setLanguage(choice, preferred = navigator.languages) {
 export const t = (key, values = {}) =>
   texts[language][key].replace(/\{(\w+)\}/g, (_, name) => values[name]);
 
-const locale = () => (language === "de" ? "de-DE" : "en-GB");
-export const formatDate = (at) =>
-  new Date(at).toLocaleDateString(locale(), { day: "2-digit", month: "2-digit", year: "numeric" });
+const LOCALES = { de: "de-DE", en: "en-GB", ro: "ro-RO" };
+export const formatDate = (at, lang = language) =>
+  new Date(at).toLocaleDateString(LOCALES[lang], { day: "2-digit", month: "2-digit", year: "numeric" });
 export const formatMonth = (year, month, style = "short") =>
-  new Date(year, month, 1).toLocaleDateString(locale(), { month: style, year: style === "long" ? "numeric" : undefined });
-export const formatVolume = (value, decimals) =>
-  `${value.toLocaleString(locale(), { minimumFractionDigits: decimals, maximumFractionDigits: decimals })} m³`;
+  new Date(year, month, 1).toLocaleDateString(LOCALES[language], { month: style, year: style === "long" ? "numeric" : undefined });
+export const formatVolume = (value, decimals, lang = language) =>
+  `${value.toLocaleString(LOCALES[lang], { minimumFractionDigits: decimals, maximumFractionDigits: decimals })} m³`;
+
+// The message can be in another language than the app, for whoever gets it
+const messages = {
+  de: { title: "Wasserzählerstand", number: "Nr.", now: "Aktuell", before: "Vorher", used: "Verbrauch",
+    days: (n) => (n === 1 ? "an 1 Tag" : `in ${n} Tagen`) },
+  en: { title: "Water meter reading", number: "No.", now: "Current", before: "Previous", used: "Consumption",
+    days: (n) => (n === 1 ? "in 1 day" : `in ${n} days`) },
+  // 2 to 19 zile, but 20 de zile, and again 101 to 119 zile
+  ro: { title: "Index contor apă", number: "Nr.", now: "Actual", before: "Anterior", used: "Consum",
+    days: (n) => (n === 1 ? "într-o zi" : n === 0 || (n % 100 > 0 && n % 100 < 20) ? `în ${n} zile` : `în ${n} de zile`) },
+};
+export const messageLanguages = [["de", "Deutsch"], ["en", "English"], ["ro", "Română"]];
+
+/** Return the language of the message, that of the app unless one is chosen, and its words. */
+export function messageWords(choice) {
+  const lang = messages[choice] ? choice : language;
+  return { lang, words: messages[lang] };
+}

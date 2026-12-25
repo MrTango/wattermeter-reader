@@ -51,6 +51,14 @@ test("writes the message in both languages", () => {
   assert.equal(compose([{ ...entry, from: null }]), "*Water meter reading: Küche* (No. 123)\nCurrent (25/12/2026): 941.690 m³");
 });
 
+test("writes the message in Romanian while the app is in German", () => {
+  const entry = { meter: { name: "Bucătărie", number: "", decimals: 3 }, readings: year, latest: year[3], from: year[1] };
+  setLanguage("de");
+  assert.equal(compose([entry], "ro").replaceAll("\u00a0", " "), "*Index contor apă: Bucătărie*\nActual (25.12.2026): 941,690 m³\n"
+    + "Anterior (25.11.2026): 935,200 m³\nConsum: *6,490 m³* în 30 de zile");
+  assert.match(compose([{ ...entry, from: year[2] }], "ro"), /în 15 zile$/);
+});
+
 test("accepts only international numbers", () => {
   assert.equal(phone("+49 (0)170 123-4567"), "491701234567");
   assert.equal(phone("0049 170 1234567"), "491701234567");

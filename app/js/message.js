@@ -1,22 +1,24 @@
 // The text for WhatsApp, and the link that opens it there.
 
 import { days, used } from "./consumption.js";
-import { formatDate, formatVolume, t } from "./i18n.js";
+import { formatDate, formatVolume, messageWords } from "./i18n.js";
 
-/** entries: [{ meter, readings, latest, from }], with from null for a first reading. */
-export function compose(entries) {
+/**
+ * entries: [{ meter, readings, latest, from }], with from null for a first reading.
+ * choice: the language, or "" for that of the app.
+ */
+export function compose(entries, choice = "") {
+  const { lang, words } = messageWords(choice);
   return entries.map(({ meter, readings, latest, from }) => {
+    const volume = (value) => formatVolume(value, meter.decimals, lang);
     const lines = [
-      `*${t("mTitle")}: ${meter.name}*${meter.number ? ` (${t("mNumber")} ${meter.number})` : ""}`,
-      `${t("mNow")} (${formatDate(latest.at)}): ${formatVolume(latest.value, meter.decimals)}`,
+      `*${words.title}: ${meter.name}*${meter.number ? ` (${words.number} ${meter.number})` : ""}`,
+      `${words.now} (${formatDate(latest.at, lang)}): ${volume(latest.value)}`,
     ];
-    if (from) {
-      const count = days(from.at, latest.at);
-      lines.push(
-        `${t("mBefore")} (${formatDate(from.at)}): ${formatVolume(from.value, meter.decimals)}`,
-        `${t("mUsed")}: *${formatVolume(used(readings, from, latest), meter.decimals)}* ${count === 1 ? t("mDay") : t("mDays", { n: count })}`,
-      );
-    }
+    if (from) lines.push(
+      `${words.before} (${formatDate(from.at, lang)}): ${volume(from.value)}`,
+      `${words.used}: *${volume(used(readings, from, latest))}* ${words.days(days(from.at, latest.at))}`,
+    );
     return lines.join("\n");
   }).join("\n\n");
 }

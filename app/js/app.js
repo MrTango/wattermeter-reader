@@ -4,7 +4,7 @@ import { check, compareWith, monthly, sorted, used } from "./consumption.js";
 import * as db from "./db.js";
 import { h } from "./dom.js";
 import { Framing } from "./framing.js";
-import { formatDate, formatMonth, formatVolume, setLanguage, t } from "./i18n.js";
+import { formatDate, formatMonth, formatVolume, messageLanguages, setLanguage, t } from "./i18n.js";
 import { compose, link, phone } from "./message.js";
 import { prepare, readPhoto } from "./ocr.js";
 
@@ -332,15 +332,20 @@ async function message() {
   }
   if (!entries.length) return show(t("message"), "", note(t("nothing")));
   const text = h("textarea", { rows: 9 });
-  const number = h("input", { type: "tel", value: setting("phone"), autocomplete: "off", placeholder: "+49 …", onchange: () => {
-    const valid = phone(number.value) !== null;
-    wrong.hidden = valid;
-    if (valid) localStorage.setItem("phone", number.value.trim());
-  } });
+  const number = h("input", { type: "tel", value: setting("phone"), autocomplete: "off", placeholder: "+49 …", oninput: () => {
+    if (phone(number.value) === null) return;
+    localStorage.setItem("phone", number.value.trim());
+    wrong.hidden = true;
+  }, onchange: () => (wrong.hidden = phone(number.value) !== null) });
   const wrong = note(t("badNumber"), "bad"), chosen = () => entries.filter((entry) => entry.use);
   wrong.hidden = true;
+  const language = h("select", { onchange: () => {
+    localStorage.setItem("messageLanguage", language.value);
+    write();
+  } }, [["", t("likeApp")], ...messageLanguages].map(([value, name]) =>
+    h("option", { value, selected: value === setting("messageLanguage") }, name)));
   const write = () => {
-    text.value = compose(chosen());
+    text.value = compose(chosen(), language.value);
     text.rows = Math.max(text.value.split("\n").length + 1, 5);
   };
   const choices = entries.map((entry) => {
@@ -379,7 +384,7 @@ async function message() {
   });
   write();
   show(t("message"), "", choices, entries.some(({ from }) => !from) && note(t("needTwo")),
-    field(t("text"), text), field(t("forWhom"), number, t("forWhomHint")), wrong,
+    field(t("messageLanguage"), language), field(t("text"), text), field(t("forWhom"), number, t("forWhomHint")), wrong,
     button(t("open"), open, "main"), h("div", { class: "actions" }, share, copy));
 }
 

@@ -3,7 +3,8 @@
 A web app for Android phones. It reads mechanical water meters with the camera,
 calculates the consumption and prepares a WhatsApp message. Everything runs on the
 phone, also without a connection. There is no server, and the page is not allowed to
-contact any (see the Content-Security-Policy in `app/index.html`). German and English.
+contact any (see the Content-Security-Policy in `app/index.html`). German and English,
+and the message can also be in Romanian.
 
 ## Install
 
