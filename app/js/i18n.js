@@ -1,0 +1,99 @@
+// Texts in English and German, and numbers and dates in the same language.
+
+const en = {
+  title: "Water meter", read: "Read meter", message: "Monthly message", settings: "Settings", back: "Back",
+  welcome: "Read your water meters with the camera",
+  welcomeText: "Take a photo, check the number, and send the monthly consumption with WhatsApp. Photos and readings stay on this phone.",
+  addMeter: "Add meter", editMeter: "Edit meter", name: "Name", nameHint: "Kitchen, cold water",
+  number: "Meter number (optional)", digits: "Digits before the comma", decimals: "Digits after the comma (red)",
+  digitsHint: "Count every number wheel, zeros included. Leave out the small round dials.",
+  save: "Save", cancel: "Cancel", remove: "Delete", removeMeter: "Delete meter",
+  removeMeterAsk: "Delete this meter and all its readings?", removeReadingAsk: "Delete this reading?",
+  noReadings: "No readings yet", since: "since {date}",
+  frame: "Fit the whole row of numbers into the frame", photo: "Take photo", gallery: "Choose photo",
+  manual: "Type it in", light: "Light", zoom: "Zoom", rotate: "Rotate", use: "Read this",
+  adjust: "Drag and zoom until the row of numbers fills the frame",
+  noCamera: "The camera is not available. Allow it in the browser settings, or choose a photo.",
+  reading: "Reading the numbers…", checkTitle: "Check the reading",
+  good: "Compare the numbers with the photo, then save.",
+  unsure: "Please check the highlighted digits.",
+  notFound: "The row of numbers was not clearly found. Please check every digit, or take the photo again closer and without reflections. Also check that the meter is set to {count} digits.",
+  failed: "Reading did not work. Please type in the number.",
+  type: "Type in the number on the meter.", again: "Take again", date: "Date",
+  previous: "Previous: {value} on {date}", usedSince: "Used since then: {value}",
+  lower: "This is lower than the previous reading.", replaced: "The meter was replaced, start again from here",
+  higher: "This is higher than the later reading of {date}.",
+  unusual: "This is far more than usual. Is every digit right?",
+  digit: "Digit {n}", comma: ",", months: "Consumption per month", history: "Readings",
+  estimate: "Spread by day between the readings. Pale months are not complete.",
+  newMeter: "new meter", month: "Month", consumption: "Consumption", incomplete: "incomplete",
+  forWhom: "WhatsApp number (optional)", forWhomHint: "With country code, for example +49 170 1234567. Without it, you choose the chat in WhatsApp.",
+  badNumber: "Please enter the number with its country code, for example +49.",
+  from: "Compare with", text: "Message", open: "Open in WhatsApp", share: "Share with photos", copy: "Copy text", copied: "Copied",
+  needTwo: "The consumption needs two readings of a meter. The message has only the reading so far.",
+  nothing: "Take a reading first.",
+  mTitle: "Water meter reading", mNumber: "No.", mNow: "Current", mBefore: "Previous", mUsed: "Consumption", mDays: "in {n} days", mDay: "in 1 day",
+  language: "Language", auto: "Automatic", data: "Your data",
+  dataText: "Everything is stored only on this phone. Uninstalling the app or clearing the browser data deletes it, so save a backup now and then.",
+  export: "Save backup", import: "Load backup", imported: "{n} readings loaded", badBackup: "This file is not a backup of this app.",
+  saveFailed: "Saving did not work: {error}", licences: "Open source licences",
+};
+
+const de = {
+  title: "Wasserzähler", read: "Zähler ablesen", message: "Monatsnachricht", settings: "Einstellungen", back: "Zurück",
+  welcome: "Wasserzähler mit der Kamera ablesen",
+  welcomeText: "Foto machen, Zahl prüfen und den Monatsverbrauch per WhatsApp senden. Fotos und Zählerstände bleiben auf diesem Handy.",
+  addMeter: "Zähler hinzufügen", editMeter: "Zähler bearbeiten", name: "Name", nameHint: "Küche, Kaltwasser",
+  number: "Zählernummer (optional)", digits: "Stellen vor dem Komma", decimals: "Stellen nach dem Komma (rot)",
+  digitsHint: "Alle Zahlenrollen zählen, auch Nullen. Die kleinen runden Zeiger nicht mitzählen.",
+  save: "Speichern", cancel: "Abbrechen", remove: "Löschen", removeMeter: "Zähler löschen",
+  removeMeterAsk: "Diesen Zähler mit allen Zählerständen löschen?", removeReadingAsk: "Diesen Zählerstand löschen?",
+  noReadings: "Noch kein Zählerstand", since: "seit {date}",
+  frame: "Die ganze Zahlenreihe in den Rahmen bringen", photo: "Foto machen", gallery: "Foto auswählen",
+  manual: "Eintippen", light: "Licht", zoom: "Zoom", rotate: "Drehen", use: "Ablesen",
+  adjust: "Ziehen und zoomen, bis die Zahlenreihe den Rahmen füllt",
+  noCamera: "Die Kamera ist nicht verfügbar. Bitte in den Browser-Einstellungen erlauben oder ein Foto auswählen.",
+  reading: "Zahlen werden gelesen…", checkTitle: "Zählerstand prüfen",
+  good: "Bitte mit dem Foto vergleichen und speichern.",
+  unsure: "Bitte die markierten Ziffern prüfen.",
+  notFound: "Die Zahlenreihe wurde nicht eindeutig gefunden. Bitte alle Ziffern prüfen oder das Foto näher und ohne Spiegelung wiederholen. Stimmt die Einstellung auf {count} Stellen?",
+  failed: "Das Ablesen hat nicht geklappt. Bitte die Zahl eintippen.",
+  type: "Bitte die Zahl vom Zähler eintippen.", again: "Neues Foto", date: "Datum",
+  previous: "Vorher: {value} am {date}", usedSince: "Verbrauch seitdem: {value}",
+  lower: "Das ist weniger als beim letzten Zählerstand.", replaced: "Der Zähler wurde getauscht, ab hier neu beginnen",
+  higher: "Das ist mehr als beim späteren Zählerstand vom {date}.",
+  unusual: "Das ist viel mehr als sonst. Stimmen alle Ziffern?",
+  digit: "Ziffer {n}", comma: ",", months: "Verbrauch pro Monat", history: "Zählerstände",
+  estimate: "Zwischen den Ablesungen auf die Tage verteilt. Blasse Monate sind nicht vollständig.",
+  newMeter: "neuer Zähler", month: "Monat", consumption: "Verbrauch", incomplete: "unvollständig",
+  forWhom: "WhatsApp-Nummer (optional)", forWhomHint: "Mit Ländervorwahl, zum Beispiel +49 170 1234567. Ohne Nummer wählst du den Chat in WhatsApp.",
+  badNumber: "Bitte die Nummer mit Ländervorwahl eingeben, zum Beispiel +49.",
+  from: "Vergleichen mit", text: "Nachricht", open: "In WhatsApp öffnen", share: "Mit Fotos teilen", copy: "Text kopieren", copied: "Kopiert",
+  needTwo: "Für den Verbrauch braucht ein Zähler zwei Zählerstände. Bis dahin enthält die Nachricht nur den Zählerstand.",
+  nothing: "Bitte zuerst einen Zähler ablesen.",
+  mTitle: "Wasserzählerstand", mNumber: "Nr.", mNow: "Aktuell", mBefore: "Vorher", mUsed: "Verbrauch", mDays: "in {n} Tagen", mDay: "an 1 Tag",
+  language: "Sprache", auto: "Automatisch", data: "Deine Daten",
+  dataText: "Alles ist nur auf diesem Handy gespeichert. Beim Deinstallieren der App oder Löschen der Browserdaten geht es verloren. Speichere also ab und zu eine Sicherung.",
+  export: "Sicherung speichern", import: "Sicherung laden", imported: "{n} Zählerstände geladen", badBackup: "Diese Datei ist keine Sicherung dieser App.",
+  saveFailed: "Speichern hat nicht geklappt: {error}", licences: "Open-Source-Lizenzen",
+};
+
+export const texts = { en, de };
+let language = "en";
+
+export function setLanguage(choice, preferred = navigator.languages) {
+  language = texts[choice] ? choice
+    : preferred.map((l) => l.slice(0, 2)).find((l) => texts[l]) ?? "en";
+  return language;
+}
+
+export const t = (key, values = {}) =>
+  texts[language][key].replace(/\{(\w+)\}/g, (_, name) => values[name]);
+
+const locale = () => (language === "de" ? "de-DE" : "en-GB");
+export const formatDate = (at) =>
+  new Date(at).toLocaleDateString(locale(), { day: "2-digit", month: "2-digit", year: "numeric" });
+export const formatMonth = (year, month, style = "short") =>
+  new Date(year, month, 1).toLocaleDateString(locale(), { month: style, year: style === "long" ? "numeric" : undefined });
+export const formatVolume = (value, decimals) =>
+  `${value.toLocaleString(locale(), { minimumFractionDigits: decimals, maximumFractionDigits: decimals })} m³`;
