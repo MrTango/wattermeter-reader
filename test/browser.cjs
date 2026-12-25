@@ -151,6 +151,29 @@ const server = createServer((request, response) => {
   await page.goto(`${address}#/`);
   await page.getByText("941,690 m³").waitFor();
   await shot("home");
+  // Romanian, for the app and so also for the message
+  await page.goto(`${address}#/settings`);
+  await page.getByRole("combobox").selectOption("ro");
+  await page.getByText("Datele tale").waitFor();
+  for (const [path, text] of [["settings", "Datele tale"], ["", "Citește contorul"], ["edit/new", "Seria contorului"], ["message", "Limba mesajului"]]) {
+    await page.goto(`${address}#/${path}`);
+    await page.getByText(text).first().waitFor();
+    await shot(`romanian-${path.replace("/", "-") || "home"}`);
+  }
+  assert.match(await page.getByLabel("Mesaj", { exact: true }).inputValue(), /^\*Index contor/);
+  await page.goto(`${address}#/`);
+  await page.getByText("Küche kalt").click();
+  await page.getByText("Consum pe luni").waitFor();
+  await shot("romanian-meter");
+  await press("Citește contorul");
+  await page.getByText("Încadrează tot rândul").waitFor();
+  await shot("romanian-camera");
+  await press("Scrie numărul");
+  await page.locator(".wheels input").first().waitFor();
+  await page.keyboard.type("00900000");
+  await page.getByText("mai mică decât").waitFor();
+  await shot("romanian-check");
+  await page.goto(`${address}#/`);
   await page.emulateMedia({ colorScheme: "dark" });
   await shot("home-dark");
 

@@ -4,7 +4,7 @@ import { check, compareWith, monthly, sorted, used } from "./consumption.js";
 import * as db from "./db.js";
 import { h } from "./dom.js";
 import { Framing } from "./framing.js";
-import { formatDate, formatMonth, formatVolume, messageLanguages, setLanguage, t } from "./i18n.js";
+import { formatDate, formatMonth, formatVolume, languages, setLanguage, t } from "./i18n.js";
 import { compose, link, phone } from "./message.js";
 import { prepare, readPhoto } from "./ocr.js";
 
@@ -342,7 +342,7 @@ async function message() {
   const language = h("select", { onchange: () => {
     localStorage.setItem("messageLanguage", language.value);
     write();
-  } }, [["", t("likeApp")], ...messageLanguages].map(([value, name]) =>
+  } }, [["", t("likeApp")], ...languages].map(([value, name]) =>
     h("option", { value, selected: value === setting("messageLanguage") }, name)));
   const write = () => {
     text.value = compose(chosen(), language.value);
@@ -394,7 +394,7 @@ function settings() {
   const language = h("select", { onchange: () => {
     localStorage.setItem("language", language.value);
     start();
-  } }, [["", t("auto")], ["de", "Deutsch"], ["en", "English"]].map(([value, name]) =>
+  } }, [["", t("auto")], ...languages].map(([value, name]) =>
     h("option", { value, selected: value === setting("language") }, name)));
   const status = h("div");
   const file = h("input", { type: "file", accept: "application/json,.json", hidden: true, onchange: async () => {

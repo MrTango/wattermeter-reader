@@ -1,4 +1,4 @@
-// Texts in English and German, and numbers and dates in the same language.
+// Texts in English, German and Romanian, and numbers and dates in the same language.
 
 const en = {
   title: "Water meter", read: "Read meter", message: "Monthly message", settings: "Settings", back: "Back",
@@ -78,7 +78,46 @@ const de = {
   saveFailed: "Speichern hat nicht geklappt: {error}", licences: "Open-Source-Lizenzen",
 };
 
-export const texts = { en, de };
+const ro = {
+  title: "Contor de apă", read: "Citește contorul", message: "Mesaj lunar", settings: "Setări", back: "Înapoi",
+  welcome: "Citește contoarele de apă cu camera",
+  welcomeText: "Fă o fotografie, verifică numărul și trimite consumul lunar pe WhatsApp. Fotografiile și citirile rămân pe acest telefon.",
+  addMeter: "Adaugă contor", editMeter: "Modifică contorul", name: "Nume", nameHint: "Bucătărie, apă rece",
+  number: "Seria contorului (opțional)", digits: "Cifre înainte de virgulă", decimals: "Cifre după virgulă (roșii)",
+  digitsHint: "Numără toate rolele cu cifre, inclusiv zerourile. Nu număra cadranele mici, rotunde.",
+  save: "Salvează", cancel: "Anulează", remove: "Șterge", removeMeter: "Șterge contorul",
+  removeMeterAsk: "Ștergi acest contor și toate citirile lui?", removeReadingAsk: "Ștergi această citire?",
+  noReadings: "Nicio citire încă", since: "din {date}",
+  frame: "Încadrează tot rândul de cifre în chenar", photo: "Fă o fotografie", gallery: "Alege o fotografie",
+  manual: "Scrie numărul", light: "Lumină", zoom: "Zoom", rotate: "Rotește", use: "Citește",
+  adjust: "Trage și mărește până când rândul de cifre umple chenarul",
+  noCamera: "Camera nu este disponibilă. Permite accesul în setările browserului sau alege o fotografie.",
+  reading: "Se citesc cifrele…", checkTitle: "Verifică citirea",
+  good: "Compară cifrele cu fotografia, apoi salvează.",
+  unsure: "Verifică cifrele evidențiate.",
+  notFound: "Rândul de cifre nu a fost găsit clar. Verifică fiecare cifră sau fă din nou fotografia, mai de aproape și fără reflexii. Verifică și dacă numărul de cifre setat, {count}, este corect.",
+  failed: "Citirea nu a reușit. Scrie numărul.",
+  type: "Scrie numărul de pe contor.", again: "Altă fotografie", date: "Data",
+  previous: "Anterior: {value} la {date}", usedSince: "Consum de atunci: {value}",
+  lower: "Valoarea este mai mică decât la citirea anterioară.", replaced: "Contorul a fost înlocuit, începe din nou de aici",
+  higher: "Valoarea este mai mare decât la citirea ulterioară din {date}.",
+  unusual: "Este mult mai mult decât de obicei. Sunt corecte toate cifrele?",
+  digit: "Cifra {n}", comma: ",", months: "Consum pe luni", history: "Citiri",
+  estimate: "Împărțit pe zile între citiri. Lunile deschise la culoare nu sunt complete.",
+  newMeter: "contor nou", month: "Luna", consumption: "Consum", incomplete: "incomplet",
+  forWhom: "Număr de WhatsApp (opțional)", forWhomHint: "Cu prefixul țării, de exemplu +40 712 345 678. Fără număr, alegi conversația în WhatsApp.",
+  badNumber: "Scrie numărul cu prefixul țării, de exemplu +40.",
+  messageLanguage: "Limba mesajului", likeApp: "La fel ca aplicația",
+  from: "Compară cu", text: "Mesaj", open: "Deschide în WhatsApp", share: "Trimite cu fotografii", copy: "Copiază textul", copied: "Copiat",
+  needTwo: "Pentru consum sunt necesare două citiri ale contorului. Până atunci, mesajul conține doar citirea.",
+  nothing: "Citește mai întâi un contor.",
+  language: "Limba", auto: "Automat", data: "Datele tale",
+  dataText: "Totul este salvat doar pe acest telefon. Dacă dezinstalezi aplicația sau ștergi datele browserului, se pierde, așa că salvează din când în când o copie.",
+  export: "Salvează o copie", import: "Încarcă o copie", imported: "Citiri încărcate: {n}", badBackup: "Acest fișier nu este o copie de rezervă a aplicației.",
+  saveFailed: "Salvarea nu a reușit: {error}", licences: "Licențe open source",
+};
+
+export const texts = { en, de, ro };
 let language = "en";
 
 export function setLanguage(choice, preferred = navigator.languages) {
@@ -108,7 +147,7 @@ const messages = {
   ro: { title: "Index contor apă", number: "Nr.", now: "Actual", before: "Anterior", used: "Consum",
     days: (n) => (n === 1 ? "într-o zi" : n === 0 || (n % 100 > 0 && n % 100 < 20) ? `în ${n} zile` : `în ${n} de zile`) },
 };
-export const messageLanguages = [["de", "Deutsch"], ["en", "English"], ["ro", "Română"]];
+export const languages = [["de", "Deutsch"], ["en", "English"], ["ro", "Română"]];
 
 /** Return the language of the message, that of the app unless one is chosen, and its words. */
 export function messageWords(choice) {

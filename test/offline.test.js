@@ -8,6 +8,7 @@ test("the offline copy is up to date (run: node tools/stamp.js)", () => {
   assert.equal(readFileSync(new URL("../app/sw.js", import.meta.url), "utf8"), stamped());
 });
 
-test("both languages have the same texts", () => {
-  assert.deepEqual(Object.keys(texts.de), Object.keys(texts.en));
+test("all languages have the same texts and values", () => {
+  const values = (all) => Object.entries(all).map(([key, text]) => [key, text.match(/\{\w+\}/g)?.sort()]);
+  for (const language of ["de", "ro"]) assert.deepEqual(values(texts[language]), values(texts.en));
 });
