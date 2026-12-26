@@ -37,10 +37,20 @@ export async function meter(id) {
   return found && placed(found);
 }
 export const readings = async (meterId) => request((await store("readings")).index("meterId").getAll(meterId));
+export const reading = async (id) => request((await store("readings")).get(id));
 export const allReadings = async () => request((await store("readings")).getAll());
 export const saveMeter = (value) => write(["meters"], (t) => t.objectStore("meters").put(value));
 export const saveReading = (value) => write(["readings"], (t) => t.objectStore("readings").put(value));
 export const deleteReading = (id) => write(["readings"], (t) => t.objectStore("readings").delete(id));
+
+/** Remove the photos of readings before this time. The readings stay. */
+export const forgetPhotos = (before) => write(["readings"], (t) => {
+  t.objectStore("readings").openCursor().onsuccess = ({ target: { result: cursor } }) => {
+    if (!cursor) return;
+    if (cursor.value.photo && cursor.value.at < before) cursor.update({ ...cursor.value, photo: null });
+    cursor.continue();
+  };
+});
 
 export async function deleteMeter(id) {
   const own = await readings(id);

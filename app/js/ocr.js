@@ -16,9 +16,9 @@ function open() {
   };
   worker.onerror = () => fail(new Error("The worker stopped"));
   return {
-    read: (picture, digits, after = null) => new Promise((resolve, reject) => {
+    read: (picture, digits, { after = null, strict = false } = {}) => new Promise((resolve, reject) => {
       waiting.set(++count, { resolve, reject });
-      worker.postMessage({ id: count, picture, digits, after });
+      worker.postMessage({ id: count, picture, digits, after, strict });
     }),
     close: () => {
       worker.terminate();
@@ -44,11 +44,11 @@ export async function readPhoto(picture, digits, after) {
   const workers = prepare(), [first, second] = workers;
   const longer = async () => {
     for (const count of COUNTS.filter((n) => n > digits && n <= digits + 2))
-      if ((await second.read(picture, count))?.found) return true;
+      if ((await second.read(picture, count, { strict: true }))?.found) return true;
     return false;
   };
   try {
-    const [result, more] = await Promise.all([first.read(picture, digits, after), longer()]);
+    const [result, more] = await Promise.all([first.read(picture, digits, { after }), longer()]);
     return result && more ? { ...result, fits: false, found: false } : result;
   } catch (error) {
     for (const worker of workers) worker.close(); // new ones can load what was missing
@@ -75,11 +75,11 @@ export async function readNewMeter(picture) {
       for (const worker of workers) (async () => {
         while (left.length && !answer()) {
           const count = left.shift();
-          results.set(count, await worker.read(picture, count));
+          results.set(count, await worker.read(picture, count, { strict: true }));
         }
         if (answer()) resolve(answer());
         // Nothing is certain. Most meters have 8 digits, so show what that gives
-        else if (results.size === COUNTS.length) resolve(results.get(8));
+        else if (results.size === COUNTS.length) resolve(await worker.read(picture, 8));
       })().catch(reject);
     });
   } finally {

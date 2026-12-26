@@ -25,9 +25,9 @@ function tile(result, i) {
   return new ImageData(data, wide, tall);
 }
 
-onmessage = async ({ data: { id, picture, digits, after } }) => {
+onmessage = async ({ data: { id, picture, digits, after, strict } }) => {
   try {
-    const result = (await ready).readMeter(fromRGBA(picture), digits, after);
+    const result = (await ready).readMeter(fromRGBA(picture), digits, after, strict);
     postMessage({ id, result: result && {
       digits: result.digits, confidence: result.confidence, found: result.found, fits: result.fits, red: result.red,
       tiles: result.digits.map((_, i) => tile(result, i)),

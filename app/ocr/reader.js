@@ -4,6 +4,7 @@
 // licences.txt): scan the photo for digits at several sizes, look for the evenly
 // spaced row that fits best, then move that row until its digits are clearest.
 
+import { findBlock, isolate, light } from "./block.js";
 import { homography, resize, transform, warp } from "./image.js";
 import { CLASSES, HEIGHT, NOT_A_DIGIT, STEP, WIDTH } from "./net.js";
 
@@ -402,8 +403,30 @@ export class Reader {
    * - fits: the row has exactly this many wheels
    * - red: the number of red wheels at its end, or null when that is not clear
    * - found: it fits, and every digit can be read
+   * With strict, a row that is not found in the block is not looked for around it.
    */
-  readMeter(picture, digits, after = null) {
+  readMeter(picture, digits, after = null, strict = false) {
+    const block = findBlock(picture);
+    if (!block) return this._readRow(picture, digits, after);
+    const { picture: cut, x, y } = isolate(picture, block), inside = this._readRow(cut, digits, after);
+    if (inside) inside.corners = inside.corners.map(([u, v]) => [u + x, v + y]);
+    if (inside?.found || strict) return inside;
+    // Look again with everything around it, as a reflection can hide a part of the block
+    const whole = this._readRow(picture, digits, after);
+    return whole?.found && this._allDark(whole, block.limit) ? whole : inside ?? (whole && { ...whole, fits: false, found: false });
+  }
+
+  /** Tell if every wheel is as dark as the block, so that none is a letter on the frame. */
+  _allDark({ view: { w, d }, row }, limit) {
+    return row.boxes.every(([x, y, wide, tall]) => {
+      const values = [];
+      for (let v = Math.round(y); v < y + tall; v += 2)
+        for (let u = Math.round(x); u < x + wide; u += 2) values.push(light(d, (v * w + u) * 3));
+      return median(values) < limit;
+    });
+  }
+
+  _readRow(picture, digits, after) {
     const finest = ((digits * WIDTH) / picture.w) * 2 ** ((SIZES - 1) / 2);
     const results = [];
     for (const { good, quad: start } of this._candidates(picture, digits, finest).slice(0, 2)) {
@@ -458,6 +481,11 @@ function glyph(view, left, top, wide, tall, w, h) {
   const contrast = Math.max(bright, dark), sign = bright > dark ? 1 : -1;
   if (contrast < 15) return null;
   const ink = gray.map((v) => ((v - wheel) * sign > contrast / 2 ? 1 : 0));
+  // The frame above or below goes all the way across
+  for (let r = 0; r < tall; r++) {
+    const line = ink.subarray(r * wide, (r + 1) * wide);
+    if (line.reduce((sum, v) => sum + v, 0) > wide * 0.75) line.fill(0);
+  }
   const all = Float32Array.from(ink);
   let digit = null;
   for (let start = 0; start < ink.length; start++) {
@@ -477,8 +505,9 @@ function glyph(view, left, top, wide, tall, w, h) {
     }
     const x = (x0 + x1) / 2, y = (y0 + y1) / 2;
     // Not the frame around the wheel, dirt, or a part of the next digit
-    if (y1 - y0 > h * 0.5 && y1 - y0 < h * 1.15 && x1 - x0 > w * 0.12 && x1 - x0 < w * 1.1 && x0 > 0 && x1 < wide
-      && Math.abs(y - tall / 2) < h * 0.35 && Math.abs(x - wide / 2) < w * 0.35 && size > (digit?.size ?? 0)) digit = { x, y, size, y0, y1 };
+    const fits = y1 - y0 > h * 0.5 && y1 - y0 < h * 1.15 && x1 - x0 > w * 0.12 && x1 - x0 < w * 1.1 && x0 > 0 && x1 < wide
+      && Math.abs(y - tall / 2) < h * 0.35 && Math.abs(x - wide / 2) < w * 0.35 && size > (digit?.size ?? 0);
+    if (fits) digit = { x, y, size, y0, y1 };
   }
   if (digit) digit.whole = digit.size / all.subarray(digit.y0 * wide, digit.y1 * wide).reduce((sum, v) => sum + v, 0);
   return digit;

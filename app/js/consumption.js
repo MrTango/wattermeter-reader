@@ -25,10 +25,10 @@ export function used(readings, from, to) {
   return round(sum);
 }
 
-export function monthBefore(at) {
+export function monthBefore(at, months = 1) {
   const d = new Date(at), day = d.getDate();
   d.setDate(1);
-  d.setMonth(d.getMonth() - 1);
+  d.setMonth(d.getMonth() - months);
   d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
   return d.getTime();
 }

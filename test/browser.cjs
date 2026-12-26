@@ -124,7 +124,9 @@ const server = createServer((request, response) => {
   await save().click();
   await page.getByText("935,200 m³").waitFor();
   await shot("meter");
-  await press(`Löschen ${new Date().toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" })}`);
+  const today = new Date().toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
+  await press(`Bearbeiten ${today}`);
+  await press("Zählerstand löschen");
   await page.getByText("Diesen Zählerstand löschen?").waitFor();
   await page.waitForTimeout(600);
   await page.screenshot({ path: join(out, `${++shots}-ask.png`) });
@@ -148,6 +150,27 @@ const server = createServer((request, response) => {
   await page.getByRole("checkbox").check();
   assert.equal(await save().isDisabled(), false);
   await page.locator(".wheels input").nth(2).fill("9");
+  await save().click();
+  await page.getByText("941,690 m³").waitFor();
+
+  // Correct a saved reading next to its photo
+  await press(`Bearbeiten ${today}`);
+  await page.locator("img.photo").waitFor();
+  assert.ok(await page.locator("img.photo").evaluate(async (img) => (await img.decode(), img.naturalWidth > 300)));
+  assert.equal(await number(), "00941690");
+  await page.locator(".wheels input").last().fill("5");
+  await page.getByText("Verbrauch seitdem: 6,495 m³").waitFor();
+  await shot("edit-reading");
+  await save().click();
+  await page.getByText("941,695 m³").waitFor();
+  assert.equal(await page.locator(".history li").count(), 2);
+  await page.locator(".history a").first().click();
+  await page.locator(".wheels input").first().waitFor();
+  await page.locator(".wheels input").nth(2).fill("8");
+  await page.getByText("weniger als beim letzten").waitFor();
+  assert.equal(await save().isDisabled(), true);
+  await page.locator(".wheels input").nth(2).fill("9");
+  await page.locator(".wheels input").last().fill("0");
   await save().click();
   await page.getByText("941,690 m³").waitFor();
 
@@ -299,6 +322,36 @@ const server = createServer((request, response) => {
   await page.getByRole("button", { name: "Zähler ablesen", exact: true }).first().click();
   await page.getByRole("button", { name: "Linse wechseln" }).waitFor();
   assert.equal(await page.evaluate(() => window.asked.at(-1)), "2", "the choice is kept");
+  await page.goto(`${address}#/`);
+
+  // Photos are removed after three months, but not their readings
+  const photos = () => page.evaluate(() => new Promise((resolve) => {
+    indexedDB.open("water-meter").onsuccess = ({ target: { result: db } }) => {
+      db.transaction("readings").objectStore("readings").getAll().onsuccess = ({ target: { result } }) => {
+        db.close();
+        resolve(result.filter((r) => r.id.startsWith("old")).map((r) => [r.id, r.value, !!r.photo]));
+      };
+    };
+  }));
+  await page.evaluate(() => new Promise((resolve) => {
+    indexedDB.open("water-meter").onsuccess = ({ target: { result: db } }) => {
+      const store = db.transaction("readings", "readwrite").objectStore("readings");
+      store.getAll().onsuccess = ({ target: { result } }) => {
+        const { meterId, photo } = result.find((r) => r.photo);
+        for (const [id, days, value] of [["old-80", 80, 930], ["old-100", 100, 925]])
+          store.put({ id, meterId, photo, value, start: false, at: Date.now() - days * 86400000 });
+        store.transaction.oncomplete = () => resolve(db.close());
+      };
+    };
+  }));
+  assert.deepEqual(await photos(), [["old-100", 925, true], ["old-80", 930, true]]);
+  await page.reload();
+  await page.waitForTimeout(1000);
+  assert.deepEqual(await photos(), [["old-100", 925, false], ["old-80", 930, true]]);
+  await page.goto(`${address}#/reading/old-100`);
+  await page.getByText("nur 3 Monate").waitFor();
+  assert.equal(await number(), "00925000");
+  await shot("photo-gone");
   await page.goto(`${address}#/`);
 
   // Romanian, for the app and so also for the message

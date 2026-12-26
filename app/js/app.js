@@ -1,6 +1,6 @@
 // The screens. The address after # tells which one, so the back button works.
 
-import { check, compareWith, monthly, sorted, used } from "./consumption.js";
+import { check, compareWith, monthBefore, monthly, sorted, used } from "./consumption.js";
 import * as db from "./db.js";
 import { h } from "./dom.js";
 import { Framing, ZOOM } from "./framing.js";
@@ -48,13 +48,18 @@ const isoDay = (date) =>
   [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
 const numbers = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => [String(from + i), String(from + i)]);
 
-/** A field for the day of a reading, and the time that it stands for. */
-function dateField(onchange) {
-  const now = new Date(), today = isoDay(now);
-  const element = field(t("date"), { type: "date", max: today, value: today, required: true, onchange });
+const PHOTO_MONTHS = 3; // older photos are removed
+const photosFrom = () => monthBefore(Date.now(), PHOTO_MONTHS);
+const forgetPhotos = () => db.forgetPhotos(photosFrom()).catch(console.warn); // again at the next start
+
+/** A field for the day of a reading, and the time that it stands for. old is the time that it had. */
+function dateField(onchange, old = null) {
+  const now = new Date(), today = isoDay(now), before = old === null ? today : isoDay(new Date(old));
+  const element = field(t("date"), { type: "date", max: today, value: before, required: true, onchange });
   const time = () => {
     const value = element.value;
     if (!/^\d{4}-\d\d-\d\d$/.test(value) || value > today) return null;
+    if (old !== null && value === before) return old;
     const [year, month, day] = value.split("-").map(Number);
     return value === today ? now.getTime() : new Date(year, month - 1, day, 12).getTime();
   };
@@ -186,16 +191,12 @@ async function showMeter(id) {
   const meter = await db.meter(id);
   if (!meter) return swap("");
   const readings = sorted(await db.readings(id)), months = monthly(readings);
-  const rows = readings.map((r, i) => h("li", {},
+  const rows = readings.map((r, i) => h("li", {}, h("a", { href: `#/reading/${r.id}` },
     r.photo ? h("img", { src: pictureUrl(r.photo), alt: "", loading: "lazy" }) : h("span", { class: "none" }, icon("keyboard")),
     h("div", {}, h("strong", {}, formatVolume(r.value, meter.decimals)),
       h("small", {}, `${formatDate(r.at)}${r.start ? ` · ${t("newMeter")}`
-        : i ? ` · + ${formatVolume(used(readings, readings[i - 1], r), meter.decimals)}` : ""}`)),
-    iconButton("delete", `${t("remove")} ${formatDate(r.at)}`, async () => {
-      if (!await ask(t("removeReadingAsk"), t("remove"), t("cancel"))) return;
-      await db.deleteReading(r.id);
-      render();
-    }))).reverse();
+        : i ? ` · + ${formatVolume(used(readings, readings[i - 1], r), meter.decimals)}` : ""}`))),
+    iconButton("edit", `${t("edit")} ${formatDate(r.at)}`, () => go(`reading/${r.id}`)))).reverse();
   show(title(meter), "",
     button("filled", t("read"), () => go(`scan/${id}`), "photo_camera"),
     months.length > 0 && chart(months, meter.decimals),
@@ -386,6 +387,76 @@ async function setup(id) {
 
 // ---------------------------------------------------------------- Check
 
+/**
+ * The digits and the date of a reading, checked against the others. old is the reading
+ * that is changed, or null for a new one. store gets { at, value, start }.
+ */
+function readingForm(meter, others, result, old, store) {
+  const count = Math.max(meter.digits + meter.decimals, result?.digits.length ?? 0);
+  const row = wheelRow({ count, after: meter.decimals, result, onchange: update });
+  const date = dateField(update, old?.at), info = h("div", { class: "info" });
+  let replaced = !!old?.start;
+
+  function current() {
+    const text = row.text(), at = date.time();
+    return text.length === count && at !== null ? { at, value: Number(text) / 10 ** meter.decimals } : null;
+  }
+  function update() {
+    const reading = current();
+    info.replaceChildren();
+    save.disabled = true;
+    if (!reading) return;
+    const { previous, next, lower, higher, unusual, used: since } = check(others, reading);
+    if (!lower) replaced = !!old?.start;
+    if (previous) info.append(h("p", {}, t("previous", { value: formatVolume(previous.value, meter.decimals), date: formatDate(previous.at) })));
+    if (previous && !lower)
+      info.append(h("p", { class: "strong" }, t("usedSince", { value: formatVolume(since, meter.decimals) })));
+    if (lower) info.append(note(t("lower"), "bad"), tick(t("replaced"), replaced, (checked) => {
+      replaced = checked;
+      save.disabled = higher || !replaced;
+    }));
+    if (higher) info.append(note(t("higher", { date: formatDate(next.at) }), "bad"));
+    if (unusual) info.append(note(t("unusual"), "warn"));
+    save.disabled = higher || (lower && !replaced);
+  }
+  const save = button("filled", t("save"), async () => {
+    const reading = current();
+    if (!reading) return;
+    save.disabled = true;
+    try {
+      await store({ ...reading, start: replaced });
+    } catch (problem) {
+      info.append(note(t("saveFailed", { error: problem.message }), "bad"));
+      save.disabled = false;
+      return;
+    }
+    forgetPhotos();
+    toast(t("saved"));
+    swap(`meter/${meter.id}`);
+  }, "check");
+  return { row, date, info, save, update };
+}
+
+/** Change a saved reading, next to its photo. */
+async function editReading(id) {
+  const old = await db.reading(id), meter = old && await db.meter(old.meterId);
+  if (!meter) return swap("");
+  const others = (await db.readings(meter.id)).filter((r) => r.id !== id);
+  const digits = String(Math.round(old.value * 10 ** meter.decimals)).padStart(meter.digits + meter.decimals, "0");
+  const saved = { digits: [...digits], found: true, confidence: [...digits].map(() => 1), tiles: [] };
+  const { row, date, info, save, update } = readingForm(meter, others, saved, old, (reading) => db.saveReading({ ...old, ...reading }));
+  show(t("editReading"), `meter/${meter.id}`, h("p", { class: "muted" }, title(meter)),
+    old.photo ? h("img", { class: "photo", alt: t("picture"), src: pictureUrl(old.photo) })
+      : old.at < photosFrom() && note(t("photoGone", { n: PHOTO_MONTHS })),
+    row.element, date.element, info, save,
+    h("div", { class: "danger" }, button("text", t("removeReading"), async () => {
+      if (!await ask(t("removeReadingAsk"), t("remove"), t("cancel"))) return;
+      await db.deleteReading(id);
+      swap(`meter/${meter.id}`);
+    }, "delete")));
+  update();
+}
+
 async function checkReading(id) {
   const meter = await db.meter(id), job = pending;
   if (!meter || job?.id !== id) return swap(meter ? `scan/${id}` : "");
@@ -408,49 +479,11 @@ async function checkReading(id) {
   }
   if (wrong) result = null;
 
-  const row = wheelRow({ count, after: decimals, result, onchange: update });
-  const date = dateField(update), info = h("div", { class: "info" });
-  const save = button("filled", t("save"), store, "check");
-  let replaced = false;
-
-  function current() {
-    const text = row.text(), at = date.time();
-    return text.length === count && at !== null ? { at, value: Number(text) / 10 ** meter.decimals } : null;
-  }
-  function update() {
-    const reading = current();
-    info.replaceChildren();
-    save.disabled = true;
-    if (!reading) return;
-    const { previous, next, lower, higher, unusual, used: since } = check(readings, reading);
-    if (!lower) replaced = false;
-    if (previous) info.append(h("p", {}, t("previous", { value: formatVolume(previous.value, meter.decimals), date: formatDate(previous.at) })));
-    if (previous && !lower)
-      info.append(h("p", { class: "strong" }, t("usedSince", { value: formatVolume(since, meter.decimals) })));
-    if (lower) info.append(note(t("lower"), "bad"), tick(t("replaced"), replaced, (checked) => {
-      replaced = checked;
-      save.disabled = higher || !replaced;
-    }));
-    if (higher) info.append(note(t("higher", { date: formatDate(next.at) }), "bad"));
-    if (unusual) info.append(note(t("unusual"), "warn"));
-    save.disabled = higher || (lower && !replaced);
-  }
-  async function store() {
-    const reading = current();
-    if (!reading) return;
-    save.disabled = true;
-    try {
-      if (meter.red === undefined && result && red === decimals && decimals) await db.saveMeter({ ...meter, red: true });
-      await db.saveReading({ id: crypto.randomUUID(), meterId: id, ...reading, start: replaced, photo: await photoOf(job.canvas) });
-    } catch (problem) {
-      info.append(note(t("saveFailed", { error: problem.message }), "bad"));
-      save.disabled = false;
-      return;
-    }
+  const { row, date, info, save, update } = readingForm(meter, readings, result, null, async (reading) => {
+    if (meter.red === undefined && result && red === decimals && decimals) await db.saveMeter({ ...meter, red: true });
+    await db.saveReading({ id: crypto.randomUUID(), meterId: id, ...reading, photo: await photoOf(job.canvas) });
     pending = null;
-    toast(t("saved"));
-    swap(`meter/${id}`);
-  }
+  });
 
   const advice = !job.canvas ? note(t("type"))
     : error ? note(t("failed"), "bad")
@@ -528,6 +561,7 @@ function settings() {
     if (!chosen) return;
     try {
       toast(t("imported", { n: await db.restore(await chosen.text()) }));
+      forgetPhotos();
     } catch {
       toast(t("badBackup"));
     }
@@ -551,7 +585,7 @@ function settings() {
 
 // ---------------------------------------------------------------- Start
 
-const screens = { "": home, meter: showMeter, edit: editMeter, scan, setup, check: checkReading, message, settings };
+const screens = { "": home, meter: showMeter, edit: editMeter, scan, setup, check: checkReading, reading: editReading, message, settings };
 
 async function render() {
   leave();
@@ -570,5 +604,6 @@ function start() {
 }
 
 addEventListener("hashchange", render);
+forgetPhotos();
 start();
 navigator.serviceWorker?.register("sw.js");
