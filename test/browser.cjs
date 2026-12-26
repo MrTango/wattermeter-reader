@@ -407,6 +407,29 @@ const server = createServer((request, response) => {
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto(`${address}#/`);
 
+  // The reminder: a banner and a notification on the day, until every meter is read
+  await tab("Einstellungen");
+  const day = Math.min(new Date().getDate(), 28);
+  await choose("Jeden Monat Zähler ablesen", `Am ${day}. des Monats`);
+  await page.getByText("trage sie auch in deinen Kalender ein").waitFor();
+  await shot("reminder");
+  await page.evaluate(() => (window.open = (url) => (window.opened = url)));
+  await press("Google Kalender");
+  assert.match(await page.evaluate(() => window.opened), new RegExp(`^https://calendar\\.google\\.com/.*BYMONTHDAY%3D${day}$`));
+  const [ics] = await Promise.all([page.waitForEvent("download"), press("Kalenderdatei")]);
+  await ics.saveAs(join(out, "reminder.ics"));
+  assert.match(readFileSync(join(out, "reminder.ics"), "utf8"), /RRULE:FREQ=MONTHLY/);
+  await page.reload();
+  await page.getByText("trage sie auch in deinen Kalender ein").waitFor(); // the choice is kept
+  await page.clock.install({ time: Date.now() + 32 * 86400000 });
+  await tab("Zähler");
+  await page.getByText("Es ist Zeit, die Zähler abzulesen").waitFor();
+  await shot("reminder-due");
+  await page.clock.setSystemTime(Date.now());
+  await page.goto(`${address}#/settings`);
+  await choose("Jeden Monat Zähler ablesen", "Keine Erinnerung");
+  await page.goto(`${address}#/`);
+
   // Romanian, for the app and so also for the message
   await tab("Einstellungen");
   await choose("Sprache", "Română");

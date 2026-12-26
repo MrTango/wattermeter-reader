@@ -9,6 +9,7 @@ import { formatDate, formatMonth, formatVolume, languages, setLanguage, t } from
 import { compose, link, phone } from "./message.js";
 import { byArea, likelyKind } from "./meters.js";
 import { prepare, readNewMeter, readPhoto } from "./ocr.js";
+import { calendarFile, calendarLink, canNotify, loadPlan, plan, setDay } from "./reminder.js";
 import { ask, busy, button, card, clearToast, field, icon, iconButton, note, select, tick, toast } from "./ui.js";
 import { wheelRow } from "./wheels.js";
 
@@ -112,6 +113,15 @@ function placeFields(meters, meter = null) {
   };
 }
 
+const reminderTexts = () => ({ title: t("remindTitle"), body: t("remindBody") });
+
+/** Bring the reminder up to date. Returns true when it is time to read the meters. */
+async function remind() {
+  const all = await db.allReadings();
+  const latest = (await db.meters()).map(({ id }) => Math.max(0, ...all.filter((r) => r.meterId === id).map((r) => r.at)));
+  return plan(latest, reminderTexts());
+}
+
 // ---------------------------------------------------------------- Home
 
 async function home() {
@@ -136,7 +146,8 @@ async function home() {
           `+ ${formatVolume(used(readings, from, latest), meter.decimals)} ${t("since", { date: formatDate(from.at) })}`)),
       button("filled", t("read"), () => go(`scan/${meter.id}`), "photo_camera"));
   };
-  show(t("title"), null, byArea(entries, ({ meter }) => meter).map(({ area, list }) => 
+  const due = await remind().catch(() => false);
+  show(t("title"), null, due && note(t("remindNow"), "warn"), byArea(entries, ({ meter }) => meter).map(({ area, list }) => 
     h("section", { class: "area" }, h("h2", {}, area), list.map(about))),
     h("md-fab", { class: "fab", label: t("addMeter"), variant: "primary", onclick: () => go("scan/new") }, icon("add", "icon")));
 }
@@ -569,7 +580,33 @@ async function message() {
 
 // ---------------------------------------------------------------- Settings
 
-function settings() {
+/** The day of the reminder, and what this phone can do on it. */
+function reminderCard(day, notifies) {
+  const place = h("div", { class: "area" });
+  const days = [["0", t("off")], ...Array.from({ length: 28 }, (_, i) => [String(i + 1), t("dayOfMonth", { n: i + 1 })]), ["-1", t("lastDay")]];
+  const draw = () => place.replaceChildren(...(day ? [
+    h("p", {}, t(notifies ? "remindOn" : "remindLimited")),
+    h("p", {}, t("calendarText")),
+    h("div", { class: "actions" },
+      button("filled-tonal", t("googleCalendar"), () => window.open(calendarLink(day, reminderTexts()), "_blank", "noopener"), "event"),
+      button("filled-tonal", t("calendarFile"), () => download(calendarFile(day, reminderTexts()), "text/calendar", "water-meter.ics"), "download")),
+  ] : []));
+  draw();
+  return card(h("h2", {}, t("reminder")), select(t("reminderDay"), String(day), days, async (value) => {
+    day = +value;
+    notifies = await setDay(day);
+    await remind();
+    draw();
+  }), place);
+}
+
+function download(content, type, name) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  h("a", { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+async function settings() {
   const file = h("input", { type: "file", accept: "application/json,.json", hidden: true, onchange: async () => {
     const chosen = file.files[0];
     if (!chosen) return;
@@ -581,16 +618,14 @@ function settings() {
     }
     file.value = "";
   } });
-  const save = async () => {
-    const url = URL.createObjectURL(new Blob([await db.backup()], { type: "application/json" }));
-    h("a", { href: url, download: `water-meter-${isoDay(new Date())}.json` }).click();
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
-  };
+  const save = async () => download(await db.backup(), "application/json", `water-meter-${isoDay(new Date())}.json`);
+  const day = (await loadPlan())?.day ?? 0;
   show(t("settings"), null,
     select(t("language"), setting("language"), [["", t("auto")], ...languages], (value) => {
       localStorage.setItem("language", value);
       start();
     }),
+    reminderCard(day, day !== 0 && await canNotify()),
     card(h("h2", {}, t("data")), h("p", {}, t("dataText")),
       h("div", { class: "actions" }, button("filled-tonal", t("export"), save, "download"),
         button("filled-tonal", t("import"), () => file.click(), "upload")), file),
@@ -610,6 +645,7 @@ async function render() {
   const [name, id] = location.hash.slice(2).split("/");
   await (screens[name] ?? home)(id);
   for (const url of old) URL.revokeObjectURL(url);
+  if (name) remind().catch(console.warn); // the home screen does it itself
 }
 
 function start() {
