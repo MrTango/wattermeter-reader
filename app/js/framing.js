@@ -7,10 +7,16 @@ const MARGIN_X = 0.03, MARGIN_Y = 0.35; // around the frame, in shares of its si
 const WIDTH = 1280; // of the picture that is read
 // Phone cameras cannot focus closer than about 10 cm, but the row of numbers fills the
 // frame only when the phone is closer than that. So zoom in, and it can stay further away.
-const ZOOM = 2;
+// The picture is enlarged here and not by the camera, which could change the lens.
+export const ZOOM = { min: 1, max: 5, step: 0.1, start: 2 };
 const BURST = 6; // pictures, of which the sharpest is taken
 
-// A camera with focus "continuous" can focus. Some phones first offer one that cannot.
+// Android names them "camera2 0, facing back", and 0 is the main lens
+const lensNumber = ({ label }) => Number(/(\d+), facing/.exec(label)?.[1] ?? 99);
+
+const stop = (stream) => stream?.getTracks().forEach((track) => track.stop());
+
+// A camera with focus "continuous" can focus.
 const canFocus = (track) => track.getCapabilities?.().focusMode?.includes("continuous");
 
 /** How sharp the middle of a picture is, only to compare pictures of the same thing. */
@@ -33,20 +39,28 @@ export class Framing {
     this.guide = h("div", { class: "guide" });
     this.element = h("div", { class: "stage" }, this.video, this.canvas, this.guide);
     this.stream = this.track = this.photo = null;
-    this.closed = this.ownZoom = false;
-    this.enlarged = 1;
+    this.closed = false;
+    this.enlarged = ZOOM.start;
     this.place = { x: 0, y: 0, scale: 1, turn: 0 };
     this._drag();
     this.resized = new ResizeObserver(() => this.photo && this._draw());
     this.resized.observe(this.element);
   }
 
-  /** Returns { zoom: { min, max, step, value }, torch }, or null when it is not needed any more. */
-  async startCamera() {
+  /**
+   * Start the main lens at the back, or the one with the id wanted. Returns
+   * { torch, lenses, id }, or null when the camera is not needed any more.
+   */
+  async startCamera(wanted) {
     let stream = await this._open({ facingMode: { ideal: "environment" } });
-    if (!canFocus(stream.getVideoTracks()[0])) stream = await this._focusing(stream);
+    // The names are only known after the first camera is open
+    const lenses = (await navigator.mediaDevices.enumerateDevices())
+      .filter(({ kind, label }) => kind === "videoinput" && /back|rear|environment/i.test(label))
+      .sort((a, b) => lensNumber(a) - lensNumber(b));
+    const chosen = lenses.filter(({ deviceId }) => deviceId === wanted);
+    stream = await this._best(stream, chosen.length ? chosen : lenses);
     if (this.closed || this.photo) {
-      for (const track of stream.getTracks()) track.stop();
+      stop(stream);
       return null;
     }
     this.stream = stream;
@@ -56,13 +70,12 @@ export class Framing {
     this.video.hidden = false;
     await this.video.play();
     const { focusMode, zoom, torch } = this.track.getCapabilities?.() ?? {};
+    // With another zoom, many phones change to the zoom lens, which cannot focus on
+    // something near, or to the wide one
+    if (zoom?.min <= 1 && zoom.max >= 1) await this.setCamera({ zoom: 1 });
     if (focusMode?.includes("continuous")) await this.setCamera({ focusMode: "continuous" });
-    // The camera's own zoom keeps more detail. 1 is the main lens, less is the wide one.
-    this.ownZoom = zoom?.min <= 1 && zoom.max >= ZOOM;
-    const range = this.ownZoom ? { min: Math.max(zoom.min, 1), max: Math.min(zoom.max, 8), step: zoom.step || 0.1 }
-      : { min: 1, max: 5, step: 0.1 };
-    await this.zoomCamera(ZOOM);
-    return { zoom: { ...range, value: ZOOM }, torch };
+    this.enlarge(this.enlarged);
+    return { torch, lenses, id: this.track.getSettings().deviceId };
   }
 
   _open(which) {
@@ -70,25 +83,25 @@ export class Framing {
       video: { ...which, width: { ideal: 3840 }, height: { ideal: 2160 } } });
   }
 
-  /** Look for another camera at the back that can focus. */
-  async _focusing(stream) {
-    const { deviceId } = stream.getVideoTracks()[0].getSettings();
-    const others = (await navigator.mediaDevices.enumerateDevices()).filter((device) =>
-      device.kind === "videoinput" && device.deviceId !== deviceId && /back|rear|environment/i.test(device.label));
-    if (!others.length) return stream;
-    // Most phones can only open one camera at a time
-    for (const track of stream.getTracks()) track.stop();
-    for (const device of others) {
-      const other = await this._open({ deviceId: { exact: device.deviceId } }).catch(() => null);
-      if (!other) continue;
-      if (canFocus(other.getVideoTracks()[0])) return other;
-      for (const track of other.getTracks()) track.stop();
+  /** Change to the first of the lenses that can focus, or else to the first one. */
+  async _best(stream, lenses) {
+    const idOf = () => stream.getVideoTracks()[0].getSettings().deviceId;
+    const change = async (deviceId) => {
+      if (idOf() === deviceId) return;
+      stop(stream); // most phones can only open one camera at a time
+      stream = await this._open({ deviceId: { exact: deviceId } })
+        .catch(() => this._open({ facingMode: { ideal: "environment" } }));
+    };
+    for (const { deviceId } of lenses) {
+      await change(deviceId);
+      if (idOf() === deviceId && canFocus(stream.getVideoTracks()[0])) return stream;
     }
-    return this._open({ deviceId: { ideal: deviceId } });
+    if (lenses.length) await change(lenses[0].deviceId);
+    return stream;
   }
 
-  async zoomCamera(value) {
-    if (this.ownZoom) return this.setCamera({ zoom: value });
+  /** Show and take a smaller part of the picture. The lens stays the same. */
+  enlarge(value) {
     this.enlarged = value;
     this.video.style.transform = `scale(${value})`;
   }
@@ -102,7 +115,7 @@ export class Framing {
   }
 
   stop() {
-    for (const track of this.stream?.getTracks() ?? []) track.stop();
+    stop(this.stream);
     this.stream = this.track = null;
     this.video.srcObject = null;
   }

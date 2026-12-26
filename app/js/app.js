@@ -3,7 +3,7 @@
 import { check, compareWith, monthly, sorted, used } from "./consumption.js";
 import * as db from "./db.js";
 import { h } from "./dom.js";
-import { Framing } from "./framing.js";
+import { Framing, ZOOM } from "./framing.js";
 import { formatDate, formatMonth, formatVolume, languages, setLanguage, t } from "./i18n.js";
 import { compose, link, phone } from "./message.js";
 import { prepare, readNewMeter, readPhoto } from "./ocr.js";
@@ -219,18 +219,36 @@ async function scan(id) {
         pending = { id, canvas: null, result: Promise.resolve({ result: null }) };
         swap(next);
       }, "keyboard")), file, native);
-  try {
-    const can = await framing.startCamera();
+  const start = async (wanted) => {
+    take.disabled = true;
+    const can = await framing.startCamera(wanted);
     if (!can) return;
     take.disabled = false;
-    const { min, max, step, value } = can.zoom;
-    tools.append(slider(min, max, step, value, (to) => framing.zoomCamera(to)));
+    const { lenses, id: lens } = can, at = lenses.findIndex(({ deviceId }) => deviceId === lens);
+    tools.replaceChildren(slider(ZOOM.min, ZOOM.max, ZOOM.step, framing.enlarged, (value) => framing.enlarge(value)));
     if (can.torch)
       tools.append(iconButton("flashlight_on", t("light"), null, { toggle: true, onchange: (event) =>
         framing.setCamera({ torch: event.target.selected }) }));
-  } catch {
+    if (lenses.length > 1) {
+      const change = iconButton("cameraswitch", t("lens"), async () => {
+        change.disabled = true;
+        const next = (at + 1) % lenses.length;
+        localStorage.setItem("lens", lenses[next].deviceId);
+        framing.stop();
+        try {
+          await start(lenses[next].deviceId);
+          if (!framing.closed) toast(t("lensNumber", { n: next + 1, count: lenses.length }));
+        } catch {
+          failed();
+        }
+      });
+      tools.append(change);
+    }
+  };
+  const failed = () => {
     if (!framing.closed && !framing.photo) problem.replaceChildren(note(t("noCamera"), "bad"));
-  }
+  };
+  await start(setting("lens")).catch(failed);
 }
 
 // ---------------------------------------------------------------- Setup

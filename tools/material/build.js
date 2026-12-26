@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { argbFromHex, Hct, hexFromArgb, MaterialDynamicColors, SchemeTonalSpot } from "@material/material-color-utilities";
 
 const SEED = "#0b5c8a";
-const ICONS = ["add", "arrow_back", "chat", "check", "content_copy", "delete", "download", "edit", "flashlight_on", "image",
+const ICONS = ["add", "arrow_back", "cameraswitch", "chat", "check", "content_copy", "delete", "download", "edit", "flashlight_on", "image",
   "keyboard", "photo_camera", "replay", "rotate_right", "settings", "share", "upload", "warning", "water_drop"];
 const COLORS = ["primary", "onPrimary", "primaryContainer", "onPrimaryContainer", "secondary", "onSecondary", "secondaryContainer",
   "onSecondaryContainer", "tertiary", "onTertiary", "tertiaryContainer", "onTertiaryContainer", "error", "onError", "errorContainer",

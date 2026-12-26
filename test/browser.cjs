@@ -219,30 +219,37 @@ const server = createServer((request, response) => {
   await shot("home-dark");
   await page.emulateMedia({ colorScheme: "light" });
 
-  // A phone whose first camera at the back cannot focus, as on some Samsung phones
+  // A phone that first offers its zoom lens, and changes the lens with the camera's zoom
   await page.evaluate(() => {
     const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
     window.asked = [];
     window.applied = [];
-    navigator.mediaDevices.enumerateDevices = async () => ["2", "0"].map((id) =>
-      ({ kind: "videoinput", deviceId: id, label: `camera2 ${id}, facing back` }));
+    navigator.mediaDevices.enumerateDevices = async () => [["3", "back"], ["1", "front"], ["2", "back"], ["0", "back"]].map(([id, side]) =>
+      ({ kind: "videoinput", deviceId: id, label: `camera2 ${id}, facing ${side}` }));
     navigator.mediaDevices.getUserMedia = async (wanted) => {
-      const id = wanted.video.deviceId?.exact ?? "2", stream = await real({ video: true }), [track] = stream.getVideoTracks();
+      const id = wanted.video.deviceId?.exact ?? "3", stream = await real({ video: true }), [track] = stream.getVideoTracks();
       window.asked.push(id);
       track.getSettings = () => ({ deviceId: id });
-      track.getCapabilities = () => (id === "2" ? { focusMode: ["manual"] }
-        : { focusMode: ["continuous", "single-shot"], zoom: { min: 0.6, max: 10, step: 0.1 }, torch: true, pointsOfInterest: [] });
+      track.getCapabilities = () => ({ focusMode: ["continuous", "single-shot"], zoom: { min: 0.6, max: 10, step: 0.1 }, torch: true, pointsOfInterest: [] });
       track.applyConstraints = async ({ advanced }) => window.applied.push(Object.assign({}, ...advanced));
       return stream;
     };
   });
-  await page.getByRole("button", { name: "Zähler ablesen" }).click();
-  await page.getByRole("button", { name: "Licht" }).click();
+  await press("Zähler ablesen");
+  await press("Licht");
   await page.locator(".stage").click();
-  assert.deepEqual(await page.evaluate(() => window.asked), ["2", "0"]);
+  assert.deepEqual(await page.evaluate(() => window.asked), ["3", "0"], "the main lens");
+  await page.getByRole("slider", { name: "Zoom" }).fill("3");
   assert.deepEqual(await page.evaluate(() => window.applied.at(-1)),
-    { focusMode: "single-shot", pointsOfInterest: [{ x: 0.5, y: 0.5 }], zoom: 2, torch: true });
-  await shot("camera-with-light");
+    { focusMode: "single-shot", pointsOfInterest: [{ x: 0.5, y: 0.5 }], zoom: 1, torch: true });
+  await shot("camera-with-lenses");
+  await press("Linse wechseln");
+  await page.getByText("Linse 2 von 3").waitFor();
+  assert.equal(await page.evaluate(() => window.asked.at(-1)), "2");
+  await page.goto(`${address}#/`);
+  await press("Zähler ablesen");
+  await page.getByRole("button", { name: "Linse wechseln" }).waitFor();
+  assert.equal(await page.evaluate(() => window.asked.at(-1)), "2", "the choice is kept");
   await page.goto(`${address}#/`);
 
   // Romanian, for the app and so also for the message
