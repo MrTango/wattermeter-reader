@@ -149,7 +149,7 @@ async function home() {
   const due = await remind().catch(() => false);
   show(t("title"), null, due && note(t("remindNow"), "warn"), byArea(entries, ({ meter }) => meter).map(({ area, list }) => 
     h("section", { class: "area" }, h("h2", {}, area), list.map(about))),
-    h("md-fab", { class: "fab", label: t("addMeter"), variant: "primary", onclick: () => go("scan/new") }, icon("add", "icon")));
+    h("md-fab", { class: "fab", "aria-label": t("addMeter"), title: t("addMeter"), variant: "primary", onclick: () => go("scan/new") }, icon("add", "icon")));
 }
 
 // ---------------------------------------------------------------- Meter

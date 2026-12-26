@@ -1,6 +1,6 @@
 // Keeps the whole app on the phone, so that it works without a connection.
 // tools/stamp.js writes the list and the version, run it after every change.
-const VERSION = "water-meter-c259ee78974b";
+const VERSION = "water-meter-3557c670b22b";
 const FILES = [
   "./",
   "icons/icon-192.png",
