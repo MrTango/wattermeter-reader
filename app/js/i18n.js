@@ -1,6 +1,7 @@
 // Texts in English, German and Romanian, and numbers and dates in the same language.
 
 const en = {
+  sharp: "Hold the phone about 20 cm away and zoom in. Tap the picture to focus.", nativeCamera: "Camera app",
   scanFirst: "Take a photo of the number row. The app fills in the meter, and you only correct what is wrong.",
   setupTitle: "New meter", setupReading: "Looking for the numbers and the comma… This can take up to half a minute.",
   setupGood: "Compare the numbers and the comma with the photo, then save.",
@@ -46,6 +47,7 @@ const en = {
 };
 
 const de = {
+  sharp: "Das Handy etwa 20 cm entfernt halten und zoomen. Zum Scharfstellen auf das Bild tippen.", nativeCamera: "Kamera-App",
   scanFirst: "Fotografiere die Zahlenreihe. Die App füllt den Zähler aus, und du korrigierst nur, was nicht stimmt.",
   setupTitle: "Neuer Zähler", setupReading: "Zahlen und Komma werden gesucht… Das kann bis zu einer halben Minute dauern.",
   setupGood: "Bitte Zahlen und Komma mit dem Foto vergleichen und speichern.",
@@ -91,6 +93,7 @@ const de = {
 };
 
 const ro = {
+  sharp: "Ține telefonul la aproximativ 20 cm și mărește imaginea. Atinge imaginea pentru focalizare.", nativeCamera: "Aplicația Cameră",
   scanFirst: "Fotografiază rândul de cifre. Aplicația completează datele contorului, iar tu corectezi doar ce nu este bine.",
   setupTitle: "Contor nou", setupReading: "Se caută cifrele și virgula… Poate dura până la jumătate de minut.",
   setupGood: "Compară cifrele și virgula cu fotografia, apoi salvează.",

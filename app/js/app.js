@@ -60,7 +60,7 @@ function dateField(onchange) {
   return { element, time };
 }
 
-const photoOf = (canvas) => canvas && new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.8));
+const photoOf = (canvas) => canvas && new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
 const preview = (canvas) => canvas && h("img", { class: "photo", alt: "", src: canvas.toDataURL("image/jpeg", 0.8) });
 const pixels = (canvas) => canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
 const outcome = (promise) => promise.then((result) => ({ result }), (error) => ({ error }));
@@ -171,28 +171,32 @@ async function scan(id) {
   if (!meter && !fresh) return swap("");
   if (!fresh) prepare();
   const framing = new Framing(), label = h("p", { class: "label" }, fresh ? t("scanFirst") : framing.label);
+  const tip = h("p", { class: "label muted" }, t("sharp"));
   const tools = h("div", { class: "tools" }), problem = h("div");
   leave = () => framing.close();
   const next = `${fresh ? "setup" : "check"}/${id}`;
-  const take = button("filled", t("photo"), () => {
-    if (!framing.ready) return;
-    const canvas = framing.capture(), picture = pixels(canvas);
+  const take = button("filled", t("photo"), async () => {
+    if (!framing.ready || take.disabled) return;
+    take.disabled = true;
+    const canvas = await framing.capture(), picture = pixels(canvas);
+    if (framing.closed) return;
     pending = { id, canvas, result: outcome(fresh ? readNewMeter(picture) : readPhoto(picture, meter.digits + meter.decimals)) };
     swap(next);
   }, "photo_camera");
   take.disabled = true;
   const slider = (min, max, step, value, oninput) =>
     h("md-slider", { min, max, step, value, "aria-label": t("zoom"), oninput: (event) => oninput(event.target.value) });
-  const file = h("input", { type: "file", accept: "image/*", hidden: true, onchange: async () => {
-    if (!file.files[0]) return;
+  const choose = async ({ target: { files: [photo] } }) => {
+    if (!photo) return;
     try {
-      await framing.showPhoto(file.files[0]);
+      await framing.showPhoto(photo);
     } catch (error) {
       problem.replaceChildren(note(String(error.message ?? error), "bad"));
       return;
     }
     problem.replaceChildren();
     label.textContent = framing.label;
+    tip.hidden = true;
     take.lastChild.textContent = t("use");
     take.disabled = false;
     let zoom = 0;
@@ -204,22 +208,23 @@ async function scan(id) {
       framing.rotate();
       size.value = zoom = 0;
     }));
-  } });
-  show(fresh ? t("setupTitle") : meter.name, fresh ? "" : `meter/${id}`, framing.element, label, tools, problem, take,
-    h("div", { class: "actions" }, button("outlined", t("gallery"), () => file.click(), "image"),
+  };
+  const file = h("input", { type: "file", accept: "image/*", hidden: true, onchange: choose });
+  // Opens the phone's own camera app, with everything that it can do
+  const native = h("input", { type: "file", accept: "image/*", capture: "environment", hidden: true, onchange: choose });
+  show(fresh ? t("setupTitle") : meter.name, fresh ? "" : `meter/${id}`, framing.element, label, tip, tools, problem, take,
+    h("div", { class: "actions" }, button("outlined", t("nativeCamera"), () => native.click(), "photo_camera"),
+      button("outlined", t("gallery"), () => file.click(), "image"),
       button("outlined", t("manual"), () => {
         pending = { id, canvas: null, result: Promise.resolve({ result: null }) };
         swap(next);
-      }, "keyboard")), file);
+      }, "keyboard")), file, native);
   try {
     const can = await framing.startCamera();
     if (!can) return;
     take.disabled = false;
-    if (can.zoom?.max > can.zoom?.min) {
-      const { min, max, step } = can.zoom;
-      tools.append(slider(min, Math.min(max, min * 8), step || 0.1, framing.track.getSettings().zoom ?? min,
-        (value) => framing.setCamera({ zoom: value })));
-    }
+    const { min, max, step, value } = can.zoom;
+    tools.append(slider(min, max, step, value, (to) => framing.zoomCamera(to)));
     if (can.torch)
       tools.append(iconButton("flashlight_on", t("light"), null, { toggle: true, onchange: (event) =>
         framing.setCamera({ torch: event.target.selected }) }));

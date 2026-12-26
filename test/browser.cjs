@@ -24,10 +24,10 @@ const server = createServer((request, response) => {
 (async () => {
   await new Promise((resolve) => server.listen(0, resolve));
   const address = `http://localhost:${server.address().port}/meter/`;
-  // The camera sees an upright phone picture with a meter in the middle
+  // The camera sees an upright phone picture with a meter in the middle, small because the app zooms in
   const camera = join(out, "camera.mjpeg");
   execFileSync("ffmpeg", ["-v", "error", "-y", "-loop", "1", "-i", join(__dirname, "photos/water_two_ways.jpg"), "-t", "1", "-r", "10",
-    "-vf", "crop=560:560:125:0,scale=1080:1080,pad=1080:1920:0:560", "-pix_fmt", "yuvj420p", "-q:v", "2", camera]);
+    "-vf", "crop=560:560:125:0,scale=540:540,pad=1080:1920:270:825", "-pix_fmt", "yuvj420p", "-q:v", "2", camera]);
   const browser = await chromium.launch({ args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
     `--use-file-for-fake-video-capture=${camera}`] });
   const context = await browser.newContext({ viewport: { width: 393, height: 800 }, deviceScaleFactor: 2, isMobile: true,
@@ -150,7 +150,7 @@ const server = createServer((request, response) => {
 
   // A chosen photo that must be turned
   await press("Zähler ablesen");
-  await page.locator("input[type=file]").setInputFiles(join(__dirname, "photos/gas_dark.jpg"));
+  await page.locator("input[type=file]").first().setInputFiles(join(__dirname, "photos/gas_dark.jpg"));
   for (let i = 0; i < 3; i++) await press("Drehen");
   await page.getByRole("slider", { name: "Zoom" }).fill("0.1");
   const box = await page.locator(".stage").boundingBox();
@@ -218,6 +218,32 @@ const server = createServer((request, response) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await shot("home-dark");
   await page.emulateMedia({ colorScheme: "light" });
+
+  // A phone whose first camera at the back cannot focus, as on some Samsung phones
+  await page.evaluate(() => {
+    const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    window.asked = [];
+    window.applied = [];
+    navigator.mediaDevices.enumerateDevices = async () => ["2", "0"].map((id) =>
+      ({ kind: "videoinput", deviceId: id, label: `camera2 ${id}, facing back` }));
+    navigator.mediaDevices.getUserMedia = async (wanted) => {
+      const id = wanted.video.deviceId?.exact ?? "2", stream = await real({ video: true }), [track] = stream.getVideoTracks();
+      window.asked.push(id);
+      track.getSettings = () => ({ deviceId: id });
+      track.getCapabilities = () => (id === "2" ? { focusMode: ["manual"] }
+        : { focusMode: ["continuous", "single-shot"], zoom: { min: 0.6, max: 10, step: 0.1 }, torch: true, pointsOfInterest: [] });
+      track.applyConstraints = async ({ advanced }) => window.applied.push(Object.assign({}, ...advanced));
+      return stream;
+    };
+  });
+  await page.getByRole("button", { name: "Zähler ablesen" }).click();
+  await page.getByRole("button", { name: "Licht" }).click();
+  await page.locator(".stage").click();
+  assert.deepEqual(await page.evaluate(() => window.asked), ["2", "0"]);
+  assert.deepEqual(await page.evaluate(() => window.applied.at(-1)),
+    { focusMode: "single-shot", pointsOfInterest: [{ x: 0.5, y: 0.5 }], zoom: 2, torch: true });
+  await shot("camera-with-light");
+  await page.goto(`${address}#/`);
 
   // Romanian, for the app and so also for the message
   await tab("Einstellungen");
