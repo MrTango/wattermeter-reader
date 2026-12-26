@@ -1,5 +1,7 @@
 // Meters, readings and settings, stored on this device in IndexedDB.
 
+import { placed } from "./meters.js";
+
 const request = (r) => new Promise((resolve, reject) => {
   r.onsuccess = () => resolve(r.result);
   r.onerror = () => reject(r.error);
@@ -29,8 +31,11 @@ async function write(stores, change) {
 const store = async (name) => (await open()).transaction(name).objectStore(name);
 
 export const meters = async () =>
-  (await request((await store("meters")).getAll())).sort((a, b) => a.created - b.created);
-export const meter = async (id) => request((await store("meters")).get(id));
+  (await request((await store("meters")).getAll())).sort((a, b) => a.created - b.created).map(placed);
+export async function meter(id) {
+  const found = await request((await store("meters")).get(id));
+  return found && placed(found);
+}
 export const readings = async (meterId) => request((await store("readings")).index("meterId").getAll(meterId));
 export const allReadings = async () => request((await store("readings")).getAll());
 export const saveMeter = (value) => write(["meters"], (t) => t.objectStore("meters").put(value));
@@ -67,10 +72,11 @@ export async function backup() {
 export async function restore(text) {
   const data = JSON.parse(text);
   if (data?.format !== "water-meter-backup" || data.version !== 1) throw new Error("Not a backup");
-  const list = data.meters.map(({ id, name, number, digits, decimals, red, created }) => {
+  const list = data.meters.map(({ id, name, area, kind, number, digits, decimals, red, created }) => {
     if (typeof id !== "string" || !(digits >= 3 && digits <= 8) || !(decimals >= 0 && decimals <= 4))
       throw new Error("Not a backup");
-    return { id, name: String(name), number: String(number ?? ""), digits, decimals,
+    const place = placed({ name, area, kind });
+    return { id, area: String(place.area), kind: ["cold", "warm"].includes(place.kind) ? place.kind : "", number: String(number ?? ""), digits, decimals,
       red: typeof red === "boolean" ? red : undefined, created: Number(created) };
   });
   const values = data.readings.map(({ id, meterId, at, value, start, photo }) => {

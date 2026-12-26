@@ -2,6 +2,7 @@
 
 import { days, used } from "./consumption.js";
 import { formatDate, formatVolume, messageWords } from "./i18n.js";
+import { byArea } from "./meters.js";
 
 /**
  * entries: [{ meter, readings, latest, from }], with from null for a first reading.
@@ -9,18 +10,18 @@ import { formatDate, formatVolume, messageWords } from "./i18n.js";
  */
 export function compose(entries, choice = "") {
   const { lang, words } = messageWords(choice);
-  return entries.map(({ meter, readings, latest, from }) => {
+  const lines = ({ meter, readings, latest, from }) => {
     const volume = (value) => formatVolume(value, meter.decimals, lang);
-    const lines = [
-      `*${words.title}: ${meter.name}*${meter.number ? ` (${words.number} ${meter.number})` : ""}`,
+    const about = [meter.kind && `_${words[meter.kind]}_`, meter.number && `(${words.number} ${meter.number})`].filter(Boolean).join(" ");
+    return [
+      about,
       `${words.now} (${formatDate(latest.at, lang)}): ${volume(latest.value)}`,
-    ];
-    if (from) lines.push(
-      `${words.before} (${formatDate(from.at, lang)}): ${volume(from.value)}`,
-      `${words.used}: *${volume(used(readings, from, latest))}* ${words.days(days(from.at, latest.at))}`,
-    );
-    return lines.join("\n");
-  }).join("\n\n");
+      from && `${words.before} (${formatDate(from.at, lang)}): ${volume(from.value)}`,
+      from && `${words.used}: *${volume(used(readings, from, latest))}* ${words.days(days(from.at, latest.at))}`,
+    ].filter(Boolean).join("\n");
+  };
+  return byArea(entries, ({ meter }) => meter)
+    .map(({ area, list }) => `*${words.title}: ${area}*\n${list.map(lines).join("\n\n")}`).join("\n\n");
 }
 
 /** Return the digits of an international number, "" for none, or null for a wrong one. */

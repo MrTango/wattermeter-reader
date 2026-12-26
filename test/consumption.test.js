@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { check, compareWith, days, monthBefore, monthly, used } from "../app/js/consumption.js";
 import { setLanguage } from "../app/js/i18n.js";
 import { compose, link, phone } from "../app/js/message.js";
+import { byArea, likelyKind, placed } from "../app/js/meters.js";
 
 const at = (text) => new Date(`${text}T12:00`).getTime();
 const reading = (day, value, start = false) => ({ id: day, at: at(day), value, start });
@@ -43,16 +44,16 @@ test("notices readings that cannot be right", () => {
 });
 
 test("writes the message in both languages", () => {
-  const entry = { meter: { name: "Küche", number: "123", decimals: 3 }, readings: year, latest: year[3], from: year[1] };
+  const entry = { meter: { area: "Küche", kind: "cold", number: "123", decimals: 3 }, readings: year, latest: year[3], from: year[1] };
   setLanguage("de");
-  assert.equal(compose([entry]).replaceAll("\u00a0", " "), "*Wasserzählerstand: Küche* (Nr. 123)\nAktuell (25.12.2026): 941,690 m³\n"
+  assert.equal(compose([entry]).replaceAll("\u00a0", " "), "*Wasserzählerstand: Küche*\n_Kaltwasser_ (Nr. 123)\nAktuell (25.12.2026): 941,690 m³\n"
     + "Vorher (25.11.2026): 935,200 m³\nVerbrauch: *6,490 m³* in 30 Tagen");
   setLanguage("", ["fr-FR", "en-US"]);
-  assert.equal(compose([{ ...entry, from: null }]), "*Water meter reading: Küche* (No. 123)\nCurrent (25/12/2026): 941.690 m³");
+  assert.equal(compose([{ ...entry, from: null }]), "*Water meter reading: Küche*\n_Cold water_ (No. 123)\nCurrent (25/12/2026): 941.690 m³");
 });
 
 test("writes the message in Romanian while the app is in German", () => {
-  const entry = { meter: { name: "Bucătărie", number: "", decimals: 3 }, readings: year, latest: year[3], from: year[1] };
+  const entry = { meter: { area: "Bucătărie", kind: "", number: "", decimals: 3 }, readings: year, latest: year[3], from: year[1] };
   setLanguage("de");
   assert.equal(compose([entry], "ro").replaceAll("\u00a0", " "), "*Index contor apă: Bucătărie*\nActual (25.12.2026): 941,690 m³\n"
     + "Anterior (25.11.2026): 935,200 m³\nConsum: *6,490 m³* în 30 de zile");
@@ -65,4 +66,25 @@ test("accepts only international numbers", () => {
   assert.equal(phone("0170 1234567"), null);
   assert.equal(phone(" "), "");
   assert.equal(link("", "a & b\nc"), "https://wa.me/?text=a%20%26%20b%0Ac");
+});
+
+test("groups the meters of an area, cold before warm", () => {
+  const meters = [["Bad", "warm"], ["Küche", "cold"], ["bad ", "cold"], ["Bad", ""]].map(([area, kind], id) => ({ id, area, kind }));
+  assert.deepEqual(byArea(meters).map(({ area, list }) => [area, list.map(({ id }) => id)]), [["Bad", [2, 0, 3]], ["Küche", [1]]]);
+  assert.equal(likelyKind(meters, "küche"), "warm");
+  assert.equal(likelyKind(meters, "WC"), "cold");
+  setLanguage("de");
+  const entry = (area, kind) => ({ meter: { area, kind, number: "", decimals: 3 }, readings: year, latest: year[3], from: null });
+  assert.equal(compose([entry("Bad", "warm"), entry("Küche", "cold"), entry("Bad", "cold")]).replaceAll("\u00a0", " "),
+    "*Wasserzählerstand: Bad*\n_Kaltwasser_\nAktuell (25.12.2026): 941,690 m³\n\n_Warmwasser_\nAktuell (25.12.2026): 941,690 m³\n\n"
+    + "*Wasserzählerstand: Küche*\n_Kaltwasser_\nAktuell (25.12.2026): 941,690 m³");
+});
+
+test("takes the area and the water from the name of an older meter", () => {
+  for (const [name, area, kind] of [["Küche kalt", "Küche", "cold"], ["Kitchen, cold water", "Kitchen", "cold"], ["Bad (Warmwasser)", "Bad", "warm"],
+    ["Baie apă caldă", "Baie", "warm"], ["Bucătărie, apa rece", "Bucătărie", "cold"], ["Wasserzähler 2", "Wasserzähler 2", ""],
+    ["Kaltwasser", "Kaltwasser", "cold"], ["Bad Warmbronn", "Bad Warmbronn", ""], ["Shot", "Shot", ""]]) {
+    const meter = placed({ name });
+    assert.deepEqual([meter.area, meter.kind], [area, kind], name);
+  }
 });

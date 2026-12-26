@@ -6,6 +6,7 @@ import { h } from "./dom.js";
 import { Framing, ZOOM } from "./framing.js";
 import { formatDate, formatMonth, formatVolume, languages, setLanguage, t } from "./i18n.js";
 import { compose, link, phone } from "./message.js";
+import { byArea, likelyKind } from "./meters.js";
 import { prepare, readNewMeter, readPhoto } from "./ocr.js";
 import { ask, busy, button, card, clearToast, field, icon, iconButton, note, select, tick, toast } from "./ui.js";
 import { wheelRow } from "./wheels.js";
@@ -65,6 +66,44 @@ const preview = (canvas) => canvas && h("img", { class: "photo", alt: "", src: c
 const pixels = (canvas) => canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
 const outcome = (promise) => promise.then((result) => ({ result }), (error) => ({ error }));
 
+const title = ({ area, kind }) => (kind ? `${area}, ${t(kind)}` : area);
+
+/** Fields for the area of a meter and its kind of water. meters are the others. */
+function placeFields(meters, meter = null) {
+  let kind = meter?.kind ?? "cold", chosen = !!meter;
+  const area = field(t("area"), { required: true, value: meter?.area ?? "", autocomplete: "off", oninput: () => likely() });
+  const type = h("div", { class: "whole" });
+  const draw = () => type.replaceChildren(select(t("kind"), kind,
+    [...(kind ? [] : [["", t("kindUnknown")]]), ["cold", t("cold")], ["warm", t("warm")]], (value) => {
+      kind = value;
+      chosen = true;
+    }));
+  const likely = () => {
+    if (chosen || kind === likelyKind(meters, area.value)) return;
+    kind = likelyKind(meters, area.value);
+    draw();
+  };
+  const known = byArea(meters).map((group) => group.area);
+  const usual = t("areas").split(", ").filter((name) => !known.some((other) => other.toLowerCase() === name.toLowerCase()));
+  const names = h("div", { class: "names" }, [...known, ...usual].slice(0, 6).map((name) => button("outlined", name, () => {
+    area.value = name;
+    area.reportValidity();
+    likely();
+  })));
+  draw();
+  return {
+    elements: [area, names, type],
+    get value() {
+      return { area: area.value.trim(), kind };
+    },
+    valid() {
+      const fine = area.reportValidity() && !!area.value.trim();
+      if (!fine) area.focus();
+      return fine;
+    },
+  };
+}
+
 // ---------------------------------------------------------------- Home
 
 async function home() {
@@ -76,19 +115,20 @@ async function home() {
       button("filled", t("addMeter"), () => go("scan/new"), "photo_camera")));
     return;
   }
-  const cards = await Promise.all(meters.map(async (meter) => {
-    const readings = sorted(await db.readings(meter.id)), latest = readings.at(-1);
-    const from = latest && compareWith(readings, latest);
-    return card(
+  const entries = await Promise.all(meters.map(async (meter) => ({ meter, readings: sorted(await db.readings(meter.id)) })));
+  const about = ({ meter, readings }) => {
+    const latest = readings.at(-1), from = latest && compareWith(readings, latest);
+    return h("section", { class: "meter" },
       h("a", { href: `#/meter/${meter.id}`, class: "about" },
-        h("h2", {}, meter.name),
+        (meter.kind || meter.number) && h("h3", { class: meter.kind }, meter.kind && icon("water_drop"),
+          h("span", {}, [meter.kind && t(meter.kind), meter.number].filter(Boolean).join(" · "))),
         latest ? h("p", { class: "value" }, formatVolume(latest.value, meter.decimals), h("small", {}, formatDate(latest.at)))
           : h("p", { class: "muted" }, t("noReadings")),
         from && h("p", { class: "muted" },
           `+ ${formatVolume(used(readings, from, latest), meter.decimals)} ${t("since", { date: formatDate(from.at) })}`)),
       button("filled", t("read"), () => go(`scan/${meter.id}`), "photo_camera"));
-  }));
-  show(t("title"), null, cards,
+  };
+  show(t("title"), null, byArea(entries, ({ meter }) => meter).map(({ area, list }) => card(h("h2", {}, area), list.map(about))),
     h("md-fab", { class: "fab", label: t("addMeter"), variant: "primary", onclick: () => go("scan/new") }, icon("add", "icon")));
 }
 
@@ -97,7 +137,7 @@ async function home() {
 async function editMeter(id) {
   const old = await db.meter(id);
   if (!old) return swap("");
-  const name = field(t("name"), { required: true, value: old.name });
+  const place = placeFields((await db.meters()).filter((meter) => meter.id !== id), old);
   const number = field(t("number"), { value: old.number });
   let { digits, decimals } = old;
   const example = h("p", { class: "example", "aria-hidden": "true" });
@@ -106,12 +146,12 @@ async function editMeter(id) {
     ...Array.from({ length: decimals }, () => h("b", { class: "red" }, "0")), " m³");
   draw();
   const save = async () => {
-    if (!name.reportValidity() || !name.value.trim()) return;
-    await db.saveMeter({ ...old, name: name.value.trim(), number: number.value.trim(), digits, decimals,
+    if (!place.valid()) return;
+    await db.saveMeter({ ...old, name: undefined, ...place.value, number: number.value.trim(), digits, decimals,
       red: decimals === old.decimals ? old.red : undefined });
     swap(`meter/${id}`);
   };
-  show(t("editMeter"), `meter/${id}`, name, number,
+  show(t("editMeter"), `meter/${id}`, place.elements, number,
     h("div", { class: "pair" },
       select(t("digits"), String(digits), numbers(3, 8), (value) => draw(digits = +value)),
       select(t("decimals"), String(decimals), numbers(0, 4), (value) => draw(decimals = +value))),
@@ -156,7 +196,7 @@ async function showMeter(id) {
       await db.deleteReading(r.id);
       render();
     }))).reverse();
-  show(meter.name, "",
+  show(title(meter), "",
     button("filled", t("read"), () => go(`scan/${id}`), "photo_camera"),
     months.length > 0 && chart(months, meter.decimals),
     card(h("h2", {}, t("history")),
@@ -213,7 +253,7 @@ async function scan(id) {
   const file = h("input", { type: "file", accept: "image/*", hidden: true, onchange: choose });
   // Opens the phone's own camera app, with everything that it can do
   const native = h("input", { type: "file", accept: "image/*", capture: "environment", hidden: true, onchange: choose });
-  show(fresh ? t("setupTitle") : meter.name, fresh ? "" : `meter/${id}`, framing.element, label, tip, tools, problem, take,
+  show(fresh ? t("setupTitle") : title(meter), fresh ? "" : `meter/${id}`, framing.element, label, tip, tools, problem, take,
     h("div", { class: "actions" }, button("outlined", t("nativeCamera"), () => native.click(), "photo_camera"),
       button("outlined", t("gallery"), () => file.click(), "image"),
       button("outlined", t("manual"), () => {
@@ -267,10 +307,7 @@ async function setup(id) {
     if (left) return;
   }
 
-  const taken = new Set((await db.meters()).map((meter) => meter.name));
-  let name = t("defaultName");
-  for (let i = 2; taken.has(name); i++) name = `${t("defaultName")} ${i}`;
-  const nameField = field(t("name"), { required: true, value: name, onfocus: () => nameField.select() });
+  const where = placeFields(await db.meters());
   const number = field(t("number"));
   const date = dateField(() => update());
   const advice = h("div"), place = h("div"), choice = h("div", { class: "pair" });
@@ -319,10 +356,10 @@ async function setup(id) {
     save.disabled = !(length === count || length === 0) || date.time() === null;
   }
   async function store() {
-    if (!nameField.reportValidity() || !nameField.value.trim()) return;
+    if (!where.valid()) return;
     save.disabled = true;
     const text = row.text();
-    const meter = { id: crypto.randomUUID(), created: Date.now(), name: nameField.value.trim(), number: number.value.trim(),
+    const meter = { id: crypto.randomUUID(), created: Date.now(), ...where.value, number: number.value.trim(),
       digits: count - after, decimals: after,
       // Later photos must show the same red digits, unless the colors mean something else on this meter
       red: result?.found && result.red !== null ? result.red === after : undefined };
@@ -342,7 +379,7 @@ async function setup(id) {
     swap(`meter/${meter.id}`);
   }
 
-  show(t("setupTitle"), "scan/new", !result && preview(job.canvas), place, advice, choice, nameField, number, date.element,
+  show(t("setupTitle"), "scan/new", !result && preview(job.canvas), place, advice, choice, where.elements, number, date.element,
     save, button("outlined", t("again"), () => swap("scan/new"), "replay"));
   draw();
 }
@@ -419,7 +456,7 @@ async function checkReading(id) {
     : error ? note(t("failed"), "bad")
       : wrong ? note(wrong, "bad")
         : row.certain ? note(t("good"), "good") : note(t("unsure"), "warn");
-  show(t("checkTitle"), `scan/${id}`, !result && preview(job.canvas), row.element, advice, date.element, info, save,
+  show(t("checkTitle"), `scan/${id}`, h("p", { class: "muted" }, title(meter)), !result && preview(job.canvas), row.element, advice, date.element, info, save,
     button(wrong ? "filled" : "outlined", t("again"), () => swap(`scan/${id}`), "replay"));
   update();
   if (!result && !wrong) row.focus();
@@ -448,10 +485,10 @@ async function message() {
     text.value = compose(chosen(), language);
     text.rows = Math.max(text.value.split("\n").length + 1, 5);
   };
-  const choices = entries.map((entry) => {
+  const choices = byArea(entries, ({ meter }) => meter).flatMap(({ list }) => list).map((entry) => {
     const { meter, readings, latest } = entry, earlier = readings.filter((r) => r.at < latest.at).reverse();
     return h("div", { class: "choice" },
-      tick(`${meter.name}, ${formatDate(latest.at)}`, true, (checked) => write(entry.use = checked)),
+      tick(`${title(meter)}, ${formatDate(latest.at)}`, true, (checked) => write(entry.use = checked)),
       earlier.length > 0 && select(t("from"), entry.from.id,
         earlier.map((r) => [r.id, `${formatDate(r.at)}: ${formatVolume(r.value, meter.decimals)}`]),
         (id) => write(entry.from = earlier.find((r) => r.id === id))));
@@ -461,7 +498,7 @@ async function message() {
     if (valid() && text.value.trim()) window.open(link(phone(number.value), text.value), "_blank", "noopener");
   };
   const photos = () => chosen().filter(({ latest }) => latest.photo).map(({ meter, latest }) =>
-    new File([latest.photo], `${meter.name.replace(/[^\p{L}\p{N}]+/gu, "-")}-${isoDay(new Date(latest.at))}.jpg`, { type: "image/jpeg" }));
+    new File([latest.photo], `${title(meter).replace(/[^\p{L}\p{N}]+/gu, "-")}-${isoDay(new Date(latest.at))}.jpg`, { type: "image/jpeg" }));
   const share = navigator.canShare?.({ files: [new File([""], "a.jpg", { type: "image/jpeg" })] })
     && entries.some(({ latest }) => latest.photo) && button("outlined", t("share"), async () => {
     try {

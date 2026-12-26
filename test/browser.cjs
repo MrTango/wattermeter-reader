@@ -97,7 +97,9 @@ const server = createServer((request, response) => {
   await page.waitForFunction(() => document.querySelectorAll(".wheels input").length === 8, null, { timeout: 60000 });
   assert.equal(await number(), "00941690");
   assert.equal(await comma(), 3);
-  await page.getByLabel("Name").fill("Küche kalt");
+  await save().click();
+  assert.match(page.url(), /setup/, "the area is needed");
+  await press("Küche");
   await page.getByLabel("Zählernummer").fill("6.331.23");
   await save().click();
   await page.getByText("941,690 m³").waitFor();
@@ -168,7 +170,7 @@ const server = createServer((request, response) => {
   // Photos that do not match the settings of the meter are not used
   const setMeter = async (before, after) => {
     await page.goto(`${address}#/`);
-    await page.getByText("Küche kalt").click();
+    await page.getByText("Kaltwasser").first().click();
     await press("Zähler bearbeiten");
     await choose("Stellen vor dem Komma", before);
     await choose("Stellen nach dem Komma (rot)", after);
@@ -201,7 +203,7 @@ const server = createServer((request, response) => {
   await shot("wrong-number");
   await receiver.fill("+49 170 1234567");
   await choose("Sprache der Nachricht", "Română");
-  assert.match(await text.inputValue(), /^\*Index contor apă: Küche kalt\*[^]*Consum: \*6,490/);
+  assert.match(await text.inputValue(), /^\*Index contor apă: Küche\*\n_Apă rece_[^]*Consum: \*6,490/);
   await page.reload();
   await text.waitFor();
   assert.match(await text.inputValue(), /^\*Index/, "the choice is kept");
@@ -213,7 +215,7 @@ const server = createServer((request, response) => {
   assert.match(opened, /^https:\/\/wa\.me\/491701234567\?text=\*Wasserz/);
   await press("Mit Fotos teilen");
   const shared = await page.evaluate(() => window.shared);
-  assert.match(shared.files[0][0], /^Küche-kalt-.*jpg$/);
+  assert.match(shared.files[0][0], /^Küche-Kaltwasser-.*jpg$/);
   assert.ok(shared.files[0][1] > 10000 && shared.text.includes("6,490"));
   await press("Text kopieren");
   assert.match(await page.evaluate(() => navigator.clipboard.readText()), /6,490/);
@@ -223,9 +225,9 @@ const server = createServer((request, response) => {
   const [download] = await Promise.all([page.waitForEvent("download"), press("Sicherung speichern")]);
   await download.saveAs(join(out, "backup.json"));
   await tab("Zähler");
-  await page.getByText("Küche kalt").click();
+  await page.getByText("Kaltwasser").first().click();
   await press("Zähler bearbeiten");
-  await page.getByLabel("Name").waitFor();
+  await page.getByLabel("Bereich").waitFor();
   await shot("edit");
   await press("Zähler löschen");
   await page.waitForTimeout(600);
@@ -235,6 +237,29 @@ const server = createServer((request, response) => {
   await page.locator("input[type=file]").setInputFiles(join(out, "backup.json"));
   await page.getByText("2 Zählerstände geladen").waitFor();
   await shot("settings");
+  await tab("Zähler");
+  await page.getByText("941,690 m³").waitFor();
+
+  // The warm water of the same area, and another area
+  for (const [area, kind, value] of [["Bad", null, "00077000"], ["Küche", null, "00012500"]]) {
+    await press("Zähler hinzufügen");
+    await press("Eintippen");
+    await page.locator(".wheels input").first().click();
+    await page.keyboard.type(value);
+    await press(area);
+    await page.waitForTimeout(200);
+    if (area === "Küche") await shot("setup-warm");
+    await save().click();
+    await page.getByText("Verbrauch").or(page.getByText("Zählerstände")).first().waitFor();
+    await page.goto(`${address}#/`);
+    await page.getByText("941,690 m³").waitFor();
+  }
+  assert.deepEqual(await page.locator("h2, h3").allInnerTexts(), ["Küche", "Kaltwasser · 6.331.23", "Warmwasser", "Bad", "Kaltwasser"]);
+  await tab("Nachricht");
+  await text.waitFor();
+  console.log(await text.inputValue());
+  assert.match(await text.inputValue(), /Küche\*\n_Kaltwasser_ [^]*\n\n_Warmwasser_\n[^]*\n\n\*Wasserzählerstand: Bad\*\n_Kaltwasser_/);
+  await shot("message-areas");
   await tab("Zähler");
   await page.getByText("941,690 m³").waitFor();
   await page.waitForTimeout(4000); // without the message about the backup
@@ -259,7 +284,7 @@ const server = createServer((request, response) => {
       return stream;
     };
   });
-  await press("Zähler ablesen");
+  await page.getByRole("button", { name: "Zähler ablesen", exact: true }).first().click();
   await press("Licht");
   await page.locator(".stage").click();
   assert.deepEqual(await page.evaluate(() => window.asked), ["3", "0"], "the main lens");
@@ -271,7 +296,7 @@ const server = createServer((request, response) => {
   await page.getByText("Linse 2 von 3").waitFor();
   assert.equal(await page.evaluate(() => window.asked.at(-1)), "2");
   await page.goto(`${address}#/`);
-  await press("Zähler ablesen");
+  await page.getByRole("button", { name: "Zähler ablesen", exact: true }).first().click();
   await page.getByRole("button", { name: "Linse wechseln" }).waitFor();
   assert.equal(await page.evaluate(() => window.asked.at(-1)), "2", "the choice is kept");
   await page.goto(`${address}#/`);
@@ -286,7 +311,7 @@ const server = createServer((request, response) => {
   await page.goto(`${address}#/scan/new`);
   await press("Scrie numărul");
   await page.locator(".wheels input").first().waitFor();
-  assert.equal(await page.getByLabel("Nume").inputValue(), "Contor de apă");
+  assert.equal(await page.getByLabel("Zonă").inputValue(), "");
   await shot("romanian-setup");
 
   assert.deepEqual(outside, [], "asked another server");
