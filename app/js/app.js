@@ -1,6 +1,7 @@
 // The screens. The address after # tells which one, so the back button works.
 
-import { check, compareWith, monthBefore, monthly, sorted, used } from "./consumption.js";
+import { columns, numbersTable } from "./chart.js";
+import { check, compareWith, monthBefore, monthly, sorted, together, used } from "./consumption.js";
 import * as db from "./db.js";
 import { h } from "./dom.js";
 import { Framing, ZOOM } from "./framing.js";
@@ -36,7 +37,7 @@ function show(title, back, ...content) {
   tabs.hidden = back !== null;
   if (back === null) {
     const here = location.hash.slice(2);
-    tabs.replaceChildren(...[["", "water_drop", "meters"], ["message", "chat", "messageTab"], ["settings", "settings", "settings"]]
+    tabs.replaceChildren(...[["", "water_drop", "meters"], ["stats", "bar_chart", "stats"], ["message", "chat", "messageTab"], ["settings", "settings", "settings"]]
       .map(([path, symbol, key]) => h("a", { href: `#/${path}`, "aria-current": here === path ? "page" : undefined },
         h("span", { class: "pill" }, h("md-ripple"), icon(symbol)), h("span", {}, t(key)))));
   }
@@ -48,17 +49,19 @@ const isoDay = (date) =>
   [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
 const numbers = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => [String(from + i), String(from + i)]);
 
-const PHOTO_MONTHS = 3; // older photos are removed
+const PHOTO_MONTHS = 3, READING_MONTHS = 24; // older ones are removed
 const photosFrom = () => monthBefore(Date.now(), PHOTO_MONTHS);
-const forgetPhotos = () => db.forgetPhotos(photosFrom()).catch(console.warn); // again at the next start
+const readingsFrom = () => monthBefore(Date.now(), READING_MONTHS);
+const forgetOld = () => db.forget(photosFrom(), readingsFrom()).catch(console.warn); // again at the next start
 
 /** A field for the day of a reading, and the time that it stands for. old is the time that it had. */
 function dateField(onchange, old = null) {
   const now = new Date(), today = isoDay(now), before = old === null ? today : isoDay(new Date(old));
-  const element = field(t("date"), { type: "date", max: today, value: before, required: true, onchange });
+  const first = isoDay(new Date(monthBefore(now.getTime(), READING_MONTHS) + 86400000)), min = first < before ? first : before;
+  const element = field(t("date"), { type: "date", min, max: today, value: before, required: true, onchange });
   const time = () => {
     const value = element.value;
-    if (!/^\d{4}-\d\d-\d\d$/.test(value) || value > today) return null;
+    if (!/^\d{4}-\d\d-\d\d$/.test(value) || value > today || value < min) return null;
     if (old !== null && value === before) return old;
     const [year, month, day] = value.split("-").map(Number);
     return value === today ? now.getTime() : new Date(year, month - 1, day, 12).getTime();
@@ -169,29 +172,11 @@ async function editMeter(id) {
     }, "delete")));
 }
 
-function chart(months, decimals) {
-  const shown = months.slice(-12), top = Math.max(...shown.map((m) => m.used), 1e-9);
-  const label = h("p", { class: "picked", role: "status" });
-  const bars = shown.map((m) => {
-    const fill = h("i", { class: m.complete ? "" : "partial" });
-    fill.style.height = `${Math.max((m.used / top) * 100, 1)}%`;
-    const text = `${formatMonth(m.year, m.month, "long")}: ${formatVolume(m.used, decimals)}${m.complete ? "" : ` (${t("incomplete")})`}`;
-    const pick = () => {
-      for (const other of bars) other.ariaPressed = String(other === bar);
-      label.textContent = text;
-    };
-    const bar = h("button", { type: "button", title: text, "aria-label": text, onclick: pick, onpointerenter: pick },
-      h("span", { class: "plot" }, fill), h("small", {}, formatMonth(m.year, m.month)));
-    return bar;
-  });
-  bars.at(-1).click();
-  return card(h("h2", {}, t("months")), label, h("div", { class: "chart" }, bars), h("small", {}, t("estimate")));
-}
-
 async function showMeter(id) {
   const meter = await db.meter(id);
   if (!meter) return swap("");
-  const readings = sorted(await db.readings(id)), months = monthly(readings);
+  const readings = sorted(await db.readings(id));
+  const months = together([{ kind: meter.kind, months: monthly(readings) }]).slice(-12);
   const rows = readings.map((r, i) => h("li", {}, h("a", { href: `#/reading/${r.id}` },
     r.photo ? h("img", { src: pictureUrl(r.photo), alt: "", loading: "lazy" }) : h("span", { class: "none" }, icon("keyboard")),
     h("div", {}, h("strong", {}, formatVolume(r.value, meter.decimals)),
@@ -200,7 +185,7 @@ async function showMeter(id) {
     iconButton("edit", `${t("edit")} ${formatDate(r.at)}`, () => go(`reading/${r.id}`)))).reverse();
   show(title(meter), "",
     button("filled", t("read"), () => go(`scan/${id}`), "photo_camera"),
-    months.length > 0 && chart(months, meter.decimals),
+    months.length > 0 && card(h("h2", {}, t("months")), columns(months, meter.decimals), h("small", {}, t("estimate"))),
     card(h("h2", {}, t("history")),
       rows.length ? h("ul", { class: "history" }, rows) : h("p", { class: "muted" }, t("noReadings"))),
     button("outlined", t("editMeter"), () => go(`edit/${id}`), "edit"));
@@ -431,7 +416,7 @@ function readingForm(meter, others, result, old, store) {
       save.disabled = false;
       return;
     }
-    forgetPhotos();
+    forgetOld();
     toast(t("saved"));
     swap(`meter/${meter.id}`);
   }, "check");
@@ -494,6 +479,34 @@ async function checkReading(id) {
     button(wrong ? "filled" : "outlined", t("again"), () => swap(`scan/${id}`), "replay"));
   update();
   if (!result && !wrong) row.focus();
+}
+
+// ---------------------------------------------------------------- Statistics
+
+async function stats() {
+  const entries = await Promise.all((await db.meters()).map(async (meter) =>
+    ({ meter, kind: meter.kind, months: monthly(await db.readings(meter.id)) })));
+  const groups = byArea(entries.filter(({ months }) => months.length), ({ meter }) => meter);
+  if (!groups.length) return show(t("stats"), null, note(t("noStats")));
+  let area = "", length = 12;
+  const content = h("div", { class: "area" });
+  const draw = () => {
+    const list = area === "" ? groups.flatMap((group) => group.list) : groups[area].list;
+    const months = together(list).slice(-length), whole = months.filter((m) => m.complete);
+    const decimals = Math.max(...list.map(({ meter }) => meter.decimals)), sum = (some) => some.reduce((all, m) => all + m.used, 0);
+    const span = `${formatMonth(months[0].year, months[0].month, "long")} – ${formatMonth(months.at(-1).year, months.at(-1).month, "long")}`;
+    const tile = (name, value, hint) => card(h("p", { class: "muted" }, name), h("p", { class: "value" }, value), h("small", {}, hint));
+    content.replaceChildren(
+      h("div", { class: "pair" }, tile(t("sum"), formatVolume(sum(months), Math.min(decimals, 1)), months.length > 1 ? span : span.split(" – ")[0]),
+        tile(t("average"), whole.length ? formatVolume(sum(whole) / whole.length, Math.min(decimals, 1)) : "–",
+          whole.length ? t("fullMonths", { n: whole.length }) : t("noFullMonth"))),
+      card(h("h2", {}, t("months")), columns(months, decimals), h("small", {}, t("estimate")), numbersTable(months, decimals)));
+  };
+  draw();
+  show(t("stats"), null, h("div", { class: "pair" },
+    select(t("area"), area, [["", t("allAreas")], ...groups.map((group, i) => [String(i), group.area])], (value) => draw(area = value)),
+    select(t("period"), String(length), [12, 24].map((n) => [String(n), t("lastMonths", { n })]), (value) => draw(length = +value))),
+  content, h("small", {}, t("kept")));
 }
 
 // ---------------------------------------------------------------- Message
@@ -562,7 +575,7 @@ function settings() {
     if (!chosen) return;
     try {
       toast(t("imported", { n: await db.restore(await chosen.text()) }));
-      forgetPhotos();
+      forgetOld();
     } catch {
       toast(t("badBackup"));
     }
@@ -586,7 +599,7 @@ function settings() {
 
 // ---------------------------------------------------------------- Start
 
-const screens = { "": home, meter: showMeter, edit: editMeter, scan, setup, check: checkReading, reading: editReading, message, settings };
+const screens = { "": home, meter: showMeter, edit: editMeter, scan, setup, check: checkReading, reading: editReading, stats, message, settings };
 
 async function render() {
   leave();
@@ -605,6 +618,6 @@ function start() {
 }
 
 addEventListener("hashchange", render);
-forgetPhotos();
+forgetOld();
 start();
 navigator.serviceWorker?.register("sw.js");

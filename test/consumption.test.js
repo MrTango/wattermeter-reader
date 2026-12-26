@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { check, compareWith, days, monthBefore, monthly, used } from "../app/js/consumption.js";
+import { check, compareWith, days, monthBefore, monthly, together, used } from "../app/js/consumption.js";
+import { steps } from "../app/js/chart.js";
 import { setLanguage } from "../app/js/i18n.js";
 import { compose, link, phone } from "../app/js/message.js";
 import { byArea, likelyKind, placed } from "../app/js/meters.js";
@@ -87,4 +88,19 @@ test("takes the area and the water from the name of an older meter", () => {
     const meter = placed({ name });
     assert.deepEqual([meter.area, meter.kind], [area, kind], name);
   }
+});
+
+test("adds up the months of cold and warm meters", () => {
+  const cold = monthly([reading("2025-11-01", 10), reading("2025-12-01", 13)]), warm = monthly([reading("2026-01-01", 5), reading("2026-02-01", 7)]);
+  const months = together([{ kind: "cold", months: cold }, { kind: "warm", months: warm }, { kind: "cold", months: warm }]);
+  assert.deepEqual(months.map((m) => [m.year, m.month]), [[2025, 10], [2025, 11], [2026, 0], [2026, 1]]);
+  assert.ok(Math.abs(months.reduce((sum, m) => sum + m.used, 0) - 7) < 1e-5);
+  assert.equal(months[2].kinds.cold, months[2].kinds.warm);
+  assert.deepEqual(together([]), []);
+});
+
+test("has round steps on the axis", () => {
+  assert.deepEqual(steps(7.3), [0, 2, 4, 6, 8]);
+  assert.deepEqual(steps(0.3), [0, 0.1, 0.2, 0.3]);
+  assert.deepEqual(steps(40), [0, 10, 20, 30, 40]);
 });

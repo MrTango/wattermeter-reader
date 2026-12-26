@@ -43,12 +43,16 @@ export const saveMeter = (value) => write(["meters"], (t) => t.objectStore("mete
 export const saveReading = (value) => write(["readings"], (t) => t.objectStore("readings").put(value));
 export const deleteReading = (id) => write(["readings"], (t) => t.objectStore("readings").delete(id));
 
-/** Remove the photos of readings before this time. The readings stay. */
-export const forgetPhotos = (before) => write(["readings"], (t) => {
-  t.objectStore("readings").openCursor().onsuccess = ({ target: { result: cursor } }) => {
-    if (!cursor) return;
-    if (cursor.value.photo && cursor.value.at < before) cursor.update({ ...cursor.value, photo: null });
-    cursor.continue();
+/** Remove old readings, and the photos of others. The latest reading of a meter always stays, to go on from there. */
+export const forget = (photosBefore, readingsBefore) => write(["readings"], (t) => {
+  const store = t.objectStore("readings");
+  store.getAll().onsuccess = ({ target: { result: all } }) => {
+    const latest = new Map();
+    for (const r of all) if (!(latest.get(r.meterId)?.at > r.at)) latest.set(r.meterId, r);
+    for (const r of all) {
+      if (r.at < readingsBefore && latest.get(r.meterId) !== r) store.delete(r.id);
+      else if (r.photo && r.at < photosBefore) store.put({ ...r, photo: null });
+    }
   };
 });
 

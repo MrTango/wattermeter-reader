@@ -360,6 +360,53 @@ const server = createServer((request, response) => {
   await shot("photo-gone");
   await page.goto(`${address}#/`);
 
+  // Readings of more than two years: the old ones are removed, and the others make the statistics
+  const kept = await page.evaluate(() => new Promise((resolve) => {
+    indexedDB.open("water-meter").onsuccess = ({ target: { result: db } }) => {
+      const now = new Date();
+      let kept = 0;
+      const change = db.transaction(["meters", "readings"], "readwrite"), store = change.objectStore("readings");
+      store.getAll().onsuccess = ({ target: { result: all } }) => (change.objectStore("meters").getAll().onsuccess = ({ target: { result: meters } }) => {
+        meters.forEach((meter, k) => {
+          let value = Math.min(...all.filter((r) => r.meterId === meter.id).map((r) => r.value));
+          for (let ago = 5; ago <= 28; ago++) {
+            const at = new Date(now.getFullYear(), now.getMonth() - ago, 3, 12).getTime();
+            value -= meter.kind === "warm" ? 0.4 + 0.1 * Math.sin(ago) : 2.6 + 0.8 * Math.sin(ago + k);
+            if (new Date(now.getFullYear(), now.getMonth() - 24, now.getDate()) <= at) kept++;
+            store.put({ id: `long-${k}-${ago}`, meterId: meter.id, at, value: Math.round(value * 1000) / 1000, start: false, photo: null });
+          }
+        });
+      });
+      change.oncomplete = () => resolve((db.close(), kept));
+    };
+  }));
+  await page.reload();
+  await page.waitForTimeout(1000);
+  const left = await page.evaluate(() => new Promise((resolve) => {
+    indexedDB.open("water-meter").onsuccess = ({ target: { result: db } }) => {
+      db.transaction("readings").objectStore("readings").getAll().onsuccess = ({ target: { result } }) =>
+        resolve((db.close(), result.filter((r) => r.id.startsWith("long")).length));
+    };
+  }));
+  assert.equal(left, kept);
+  await tab("Statistik");
+  await page.getByText("Durchschnitt pro Monat").waitFor();
+  assert.equal(await page.locator(".bars button").count(), 12);
+  await shot("stats");
+  await choose("Zeitraum", "24 Monate");
+  assert.equal(await page.locator(".bars button").count(), 24);
+  await page.locator(".bars button").nth(12).click();
+  await page.getByText("Als Tabelle zeigen").click();
+  assert.equal(await page.locator("tbody tr").count(), 24);
+  await shot("stats-two-years");
+  await choose("Bereich", "Bad");
+  assert.equal(await page.locator(".legend").count(), 0);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await choose("Bereich", "Küche");
+  await shot("stats-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto(`${address}#/`);
+
   // Romanian, for the app and so also for the message
   await tab("Einstellungen");
   await choose("Sprache", "Română");

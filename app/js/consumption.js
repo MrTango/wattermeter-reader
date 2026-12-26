@@ -65,6 +65,26 @@ export function monthly(readings) {
     ({ year, month, used: round(used), complete: time >= length - DAY }));
 }
 
+/**
+ * Add up the months of several meters: [{ kind, months }] with months from monthly().
+ * Returns every month from the first to the last, with what was used of each kind.
+ */
+export function together(parts) {
+  const sums = new Map();
+  for (const { kind, months } of parts)
+    for (const { year, month, used, complete } of months) {
+      const key = year * 12 + month, sum = sums.get(key) ?? { used: 0, kinds: {}, complete: true };
+      sum.used = round(sum.used + used);
+      sum.kinds[kind] = round((sum.kinds[kind] ?? 0) + used);
+      sum.complete &&= complete;
+      sums.set(key, sum);
+    }
+  if (!sums.size) return [];
+  const first = Math.min(...sums.keys()), last = Math.max(...sums.keys());
+  return Array.from({ length: last - first + 1 }, (_, i) => ({ year: Math.floor((first + i) / 12), month: (first + i) % 12,
+    ...(sums.get(first + i) ?? { used: 0, kinds: {}, complete: false }) }));
+}
+
 /** Compare a new reading with its neighbours in time. */
 export function check(readings, { at, value }) {
   const row = sorted(readings);
