@@ -389,3 +389,33 @@ export class Reader {
     return result;
   }
 }
+
+/** Return the box around a wheel that shows its digit and a little of its frame. */
+export function wheelBox({ row }, i) {
+  const [x, y, w, h] = row.boxes[i];
+  const wide = Math.round(Math.min(row.pitch, w * 1.4)), tall = Math.round(h * 1.3);
+  return { left: Math.round(x + w / 2 - wide / 2), top: Math.round(y + h / 2 - tall / 2), wide, tall };
+}
+
+/**
+ * Return how many wheels at the end are red or in a red frame, which are the digits
+ * after the comma, or null when the photo does not show it clearly.
+ */
+export function redWheels(result) {
+  const { view: { w, d }, row } = result;
+  const wheels = row.boxes.map((_, i) => {
+    const { left, top, wide, tall } = wheelBox(result, i), red = [];
+    for (let y = top; y < top + tall; y++)
+      for (let at = (y * w + left) * 3; at < (y * w + left + wide) * 3; at += 3)
+        red.push((d[at] - Math.max(d[at + 1], d[at + 2])) / Math.max(d[at], 40));
+    return red;
+  });
+  const usual = median(wheels.flat()); // the light can be yellow or blue
+  const share = wheels.map((red) => red.filter((v) => v > usual + 0.12).length / red.length);
+  let count = null, contrast = 2.5;
+  for (let after = 1; after <= Math.min(4, share.length - 3); after++) {
+    const low = Math.min(...share.slice(-after)), high = Math.max(...share.slice(0, -after), 0.02);
+    if (low > 0.1 && low / high > contrast) [count, contrast] = [after, low / high];
+  }
+  return count;
+}

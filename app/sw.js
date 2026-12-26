@@ -1,6 +1,6 @@
 // Keeps the whole app on the phone, so that it works without a connection.
 // tools/stamp.js writes the list and the version, run it after every change.
-const VERSION = "water-meter-96415faf1c20";
+const VERSION = "water-meter-c64e4e2c9652";
 const FILES = [
   "./",
   "icons/icon-192.png",
@@ -16,6 +16,8 @@ const FILES = [
   "js/i18n.js",
   "js/message.js",
   "js/ocr.js",
+  "js/ui.js",
+  "js/wheels.js",
   "licences.txt",
   "manifest.webmanifest",
   "ocr/image.js",
@@ -24,7 +26,10 @@ const FILES = [
   "ocr/net.wasm",
   "ocr/reader.js",
   "ocr/worker.js",
-  "style.css"
+  "style.css",
+  "vendor/icons.js",
+  "vendor/material.js",
+  "vendor/theme.css"
 ];
 
 self.addEventListener("install", (event) => {

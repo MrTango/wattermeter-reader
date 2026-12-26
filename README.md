@@ -15,7 +15,8 @@ Chrome on the phone and choose "Install app" or "Add to home screen" in the menu
 ## How it works
 
 - **Reading:** a small neural network (1.2 MB) trained on real meter wheels finds the
-  row of numbers and reads it. It needs the number of digits, which is set per meter.
+  row of numbers and reads it. For a new meter it tries 9 to 4 digits, takes the longest
+  row that is certain, and finds the comma by the red digits or the red frame.
   Uncertain digits are highlighted, and every reading is confirmed before it is saved.
 - **Consumption in the message:** the difference to the reading closest to one month
   before the latest one. Another one can be chosen.
@@ -24,9 +25,15 @@ Chrome on the phone and choose "Install app" or "Add to home screen" in the menu
 - **WhatsApp:** opens WhatsApp with the text. Nothing is sent until you press send there.
 - **Not supported:** the small round dials with pointers, and meters with an LCD.
 
+## Design
+
+[Material Web](https://github.com/material-components/material-web), Google's web components
+for Material 3, the design system of Android. `app/vendor` holds the parts that are used, so
+that they work offline. `tools/material` builds them, which needs `npm install` there and Bun.
+
 ## Development
 
-No build step and no dependencies to install.
+Nothing to install and no build step for the app itself.
 
     npm start                 # http://localhost:8080, the camera works on localhost
     npm test                  # needs ffmpeg

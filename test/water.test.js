@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { READABLE } from "../app/ocr/reader.js";
+import { READABLE, redWheels } from "../app/ocr/reader.js";
 import { load, reader } from "./pictures.js";
 
 const read = (name, w, h, filter, digits = 8) =>
   reader.readMeter(load(new URL(`photos/${name}.jpg`, import.meta.url).pathname, w, h, filter), digits);
 
 test("reads a water meter that is framed well", () => {
-  const { digits, found, confidence } = read("water_two_ways", 640, 240, "crop=640:240:110:80");
+  const result = read("water_two_ways", 640, 240, "crop=640:240:110:80"), { digits, found, confidence } = result;
+  assert.equal(redWheels(result), 3);
   assert.equal(digits.join(""), "00941690");
   assert.ok(found && confidence.every((c) => c >= READABLE));
 });
@@ -28,6 +29,6 @@ for (const [x, y] of [[60, 180], [68, 171]])
   });
 
 test("is not certain with the wrong number of digits, or without a meter", () => {
-  assert.ok(!read("water_upright", 640, 240, "crop=640:240:110:80", 6)?.found);
+  for (const count of [7, 9]) assert.ok(!read("water_upright", 640, 240, "crop=640:240:110:80", count)?.found);
   assert.ok(!read("water_upright", 640, 240, "crop=640:240:110:350")?.found);
 });

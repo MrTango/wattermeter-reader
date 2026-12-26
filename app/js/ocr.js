@@ -1,34 +1,79 @@
-// Asks the worker to read a photo.
+// Asks workers to read photos.
 
-let worker, count = 0;
-const waiting = new Map();
-
-function start() {
-  worker = new Worker(new URL("../ocr/worker.js", import.meta.url), { type: "module" });
+function open() {
+  const worker = new Worker(new URL("../ocr/worker.js", import.meta.url), { type: "module" });
+  const waiting = new Map();
+  let count = 0;
+  const fail = (error) => {
+    for (const { reject } of waiting.values()) reject(error);
+    waiting.clear();
+  };
   worker.onmessage = ({ data: { id, result, error } }) => {
     const { resolve, reject } = waiting.get(id);
     waiting.delete(id);
-    if (error) {
-      reject(new Error(error));
-      worker?.terminate(); // a new one can load what was missing
-      worker = null;
-    } else resolve(result);
+    if (error) reject(new Error(error));
+    else resolve(result);
   };
-  worker.onerror = () => {
-    for (const { reject } of waiting.values()) reject(new Error("The worker stopped"));
-    waiting.clear();
-    worker = null;
+  worker.onerror = () => fail(new Error("The worker stopped"));
+  return {
+    read: (picture, digits) => new Promise((resolve, reject) => {
+      waiting.set(++count, { resolve, reject });
+      worker.postMessage({ id: count, picture, digits });
+    }),
+    close: () => {
+      worker.terminate();
+      fail(new Error("Stopped"));
+    },
   };
 }
 
-/** Load the network ahead of time. */
-export const prepare = () => worker ?? start();
+let ready = null;
 
-/** @param {ImageData} picture @param {number} digits */
-export function readPhoto(picture, digits) {
-  prepare();
-  return new Promise((resolve, reject) => {
-    waiting.set(++count, { resolve, reject });
-    worker.postMessage({ id: count, picture, digits });
-  });
+/** Load the network ahead of time. */
+export const prepare = () => (ready ??= open());
+
+/** Read a meter with a known number of digits. */
+export async function readPhoto(picture, digits) {
+  const worker = prepare();
+  try {
+    return await worker.read(picture, digits);
+  } catch (error) {
+    worker.close(); // a new one can load what was missing
+    if (ready === worker) ready = null;
+    throw error;
+  }
+}
+
+// A part of a row often looks like a shorter row, but nothing like a longer one, so the
+// longest row that is certain is the right one.
+const COUNTS = [9, 8, 7, 6, 5, 4];
+
+/** Read a meter with an unknown number of digits. */
+export async function readNewMeter(picture) {
+  const results = new Map(), left = [...COUNTS];
+  const answer = () => {
+    for (const count of COUNTS) {
+      if (!results.has(count)) return null;
+      if (results.get(count)?.found) return results.get(count);
+    }
+    return null;
+  };
+  // Leave a core for the page
+  const size = Math.min(Math.max((navigator.hardwareConcurrency || 2) - 1, 1), 3);
+  const workers = Array.from({ length: size }, open);
+  try {
+    return await new Promise((resolve, reject) => {
+      for (const worker of workers) (async () => {
+        while (left.length && !answer()) {
+          const count = left.shift();
+          results.set(count, await worker.read(picture, count));
+        }
+        if (answer()) resolve(answer());
+        // Nothing is certain. Most meters have 8 digits, so show what that gives
+        else if (results.size === COUNTS.length) resolve(results.get(8));
+      })().catch(reject);
+    });
+  } finally {
+    for (const worker of workers) worker.close();
+  }
 }

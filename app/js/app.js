@@ -6,13 +6,15 @@ import { h } from "./dom.js";
 import { Framing } from "./framing.js";
 import { formatDate, formatMonth, formatVolume, languages, setLanguage, t } from "./i18n.js";
 import { compose, link, phone } from "./message.js";
-import { prepare, readPhoto } from "./ocr.js";
+import { prepare, readNewMeter, readPhoto } from "./ocr.js";
+import { ask, busy, button, card, clearToast, field, icon, iconButton, note, select, tick, toast } from "./ui.js";
+import { wheelRow } from "./wheels.js";
 
 const main = document.querySelector("main");
 const bar = document.querySelector("header");
-const SURE = 0.85; // below it, a digit is highlighted
+const tabs = document.querySelector("nav");
 let leave = () => {}; // called when the screen changes
-let pending = null; // the photo that is being checked
+let pending = null; // the photo that is being checked: { id, canvas, result }
 
 const setting = (key) => localStorage.getItem(key) ?? "";
 const go = (path) => (location.hash = `#/${path}`);
@@ -24,21 +26,44 @@ const pictureUrl = (blob) => {
   return url;
 };
 
-const button = (text, onclick, kind = "") => h("button", { type: "button", class: kind, onclick }, text);
-const note = (text, kind = "") => h("p", { class: `note ${kind}`, role: kind ? "status" : undefined }, text);
-const field = (label, input, hint) =>
-  h("label", { class: "field" }, h("span", {}, label), input, hint && h("small", {}, hint));
-
+/** back is the path of the screen before, or null for one of the tabs. */
 function show(title, back, ...content) {
   document.title = title;
-  bar.replaceChildren(
-    back === null ? "" : h("a", { href: `#/${back}`, class: "back", "aria-label": t("back") }, "‹"),
-    h("h1", {}, title),
-    back === null ? h("a", { href: "#/settings", class: "gear", "aria-label": t("settings") }, "⚙") : "",
-  );
+  const old = bar.querySelector("h1")?.textContent;
+  bar.replaceChildren(back === null ? "" : iconButton("arrow_back", t("back"), () => go(back)), h("h1", {}, title));
+  bar.classList.toggle("tab", back === null);
+  tabs.hidden = back !== null;
+  if (back === null) {
+    const here = location.hash.slice(2);
+    tabs.replaceChildren(...[["", "water_drop", "meters"], ["message", "chat", "messageTab"], ["settings", "settings", "settings"]]
+      .map(([path, symbol, key]) => h("a", { href: `#/${path}`, "aria-current": here === path ? "page" : undefined },
+        h("span", { class: "pill" }, h("md-ripple"), icon(symbol)), h("span", {}, t(key)))));
+  }
   main.replaceChildren(...content.flat().filter(Boolean));
-  scrollTo(0, 0);
+  if (old !== title) scrollTo(0, 0);
 }
+
+const isoDay = (date) =>
+  [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+const numbers = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => [String(from + i), String(from + i)]);
+
+/** A field for the day of a reading, and the time that it stands for. */
+function dateField(onchange) {
+  const now = new Date(), today = isoDay(now);
+  const element = field(t("date"), { type: "date", max: today, value: today, required: true, onchange });
+  const time = () => {
+    const value = element.value;
+    if (!/^\d{4}-\d\d-\d\d$/.test(value) || value > today) return null;
+    const [year, month, day] = value.split("-").map(Number);
+    return value === today ? now.getTime() : new Date(year, month - 1, day, 12).getTime();
+  };
+  return { element, time };
+}
+
+const photoOf = (canvas) => canvas && new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.8));
+const preview = (canvas) => canvas && h("img", { class: "photo", alt: "", src: canvas.toDataURL("image/jpeg", 0.8) });
+const pixels = (canvas) => canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+const outcome = (promise) => promise.then((result) => ({ result }), (error) => ({ error }));
 
 // ---------------------------------------------------------------- Home
 
@@ -47,62 +72,54 @@ async function home() {
   if (!meters.length) {
     show(t("title"), null, h("section", { class: "welcome" },
       h("img", { src: "icons/icon.svg", alt: "", width: 96, height: 96 }),
-      h("h2", {}, t("welcome")), h("p", {}, t("welcomeText")), button(t("addMeter"), () => go("edit/new"), "main")));
+      h("h2", {}, t("welcome")), h("p", {}, t("welcomeText")),
+      button("filled", t("addMeter"), () => go("scan/new"), "photo_camera")));
     return;
   }
   const cards = await Promise.all(meters.map(async (meter) => {
     const readings = sorted(await db.readings(meter.id)), latest = readings.at(-1);
     const from = latest && compareWith(readings, latest);
-    return h("section", { class: "card" },
+    return card(
       h("a", { href: `#/meter/${meter.id}`, class: "about" },
         h("h2", {}, meter.name),
         latest ? h("p", { class: "value" }, formatVolume(latest.value, meter.decimals), h("small", {}, formatDate(latest.at)))
           : h("p", { class: "muted" }, t("noReadings")),
         from && h("p", { class: "muted" },
           `+ ${formatVolume(used(readings, from, latest), meter.decimals)} ${t("since", { date: formatDate(from.at) })}`)),
-      button(t("read"), () => go(`scan/${meter.id}`), "main"));
+      button("filled", t("read"), () => go(`scan/${meter.id}`), "photo_camera"));
   }));
   show(t("title"), null, cards,
-    h("div", { class: "actions" },
-      button(t("message"), () => go("message")), button(t("addMeter"), () => go("edit/new"))));
+    h("md-fab", { class: "fab", label: t("addMeter"), variant: "primary", onclick: () => go("scan/new") }, icon("add", "icon")));
 }
 
 // ---------------------------------------------------------------- Meter
 
 async function editMeter(id) {
-  const old = id === "new" ? null : await db.meter(id);
-  if (!old && id !== "new") return swap("");
-  const count = (min, max, value) => h("select", {},
-    Array.from({ length: max - min + 1 }, (_, i) => h("option", { value: i + min, selected: i + min === value }, String(i + min))));
-  const name = h("input", { required: true, maxLength: 60, value: old?.name ?? "", placeholder: t("nameHint") });
-  const number = h("input", { maxLength: 40, value: old?.number ?? "" });
-  const digits = count(3, 8, old?.digits ?? 5), decimals = count(0, 4, old?.decimals ?? 3);
+  const old = await db.meter(id);
+  if (!old) return swap("");
+  const name = field(t("name"), { required: true, value: old.name });
+  const number = field(t("number"), { value: old.number });
+  let { digits, decimals } = old;
   const example = h("p", { class: "example", "aria-hidden": "true" });
   const draw = () => example.replaceChildren(
-    ...Array.from({ length: +digits.value }, () => h("b", {}, "0")), +decimals.value ? t("comma") : "",
-    ...Array.from({ length: +decimals.value }, () => h("b", { class: "red" }, "0")), " m³");
-  digits.onchange = decimals.onchange = draw;
+    ...Array.from({ length: digits }, () => h("b", {}, "0")), decimals ? t("comma") : "",
+    ...Array.from({ length: decimals }, () => h("b", { class: "red" }, "0")), " m³");
   draw();
-  const save = async (event) => {
-    event.preventDefault();
-    const meter = {
-      id: old?.id ?? crypto.randomUUID(), created: old?.created ?? Date.now(),
-      name: name.value.trim(), number: number.value.trim(), digits: +digits.value, decimals: +decimals.value,
-    };
-    if (!meter.name) return;
-    await db.saveMeter(meter);
-    navigator.storage?.persist?.(); // so that the browser does not clear it
-    swap(old ? `meter/${meter.id}` : `scan/${meter.id}`);
+  const save = async () => {
+    if (!name.reportValidity() || !name.value.trim()) return;
+    await db.saveMeter({ ...old, name: name.value.trim(), number: number.value.trim(), digits, decimals });
+    swap(`meter/${id}`);
   };
-  show(old ? t("editMeter") : t("addMeter"), old ? `meter/${id}` : "",
-    h("form", { onsubmit: save }, field(t("name"), name), field(t("number"), number),
-      h("div", { class: "pair" }, field(t("digits"), digits), field(t("decimals"), decimals)),
-      example, h("small", {}, t("digitsHint")), h("button", { class: "main" }, t("save"))),
-    old && button(t("removeMeter"), async () => {
-      if (!confirm(t("removeMeterAsk"))) return;
+  show(t("editMeter"), `meter/${id}`, name, number,
+    h("div", { class: "pair" },
+      select(t("digits"), String(digits), numbers(3, 8), (value) => draw(digits = +value)),
+      select(t("decimals"), String(decimals), numbers(0, 4), (value) => draw(decimals = +value))),
+    example, h("small", {}, t("digitsHint")), button("filled", t("save"), save),
+    h("div", { class: "danger" }, button("text", t("removeMeter"), async () => {
+      if (!await ask(t("removeMeterAsk"), t("remove"), t("cancel"))) return;
       await db.deleteMeter(id);
       swap("");
-    }, "danger"));
+    }, "delete")));
 }
 
 function chart(months, decimals) {
@@ -121,8 +138,7 @@ function chart(months, decimals) {
     return bar;
   });
   bars.at(-1).click();
-  return h("section", { class: "card" }, h("h2", {}, t("months")), label, h("div", { class: "chart" }, bars),
-    h("small", {}, t("estimate")));
+  return card(h("h2", {}, t("months")), label, h("div", { class: "chart" }, bars), h("small", {}, t("estimate")));
 }
 
 async function showMeter(id) {
@@ -130,42 +146,43 @@ async function showMeter(id) {
   if (!meter) return swap("");
   const readings = sorted(await db.readings(id)), months = monthly(readings);
   const rows = readings.map((r, i) => h("li", {},
-    r.photo ? h("img", { src: pictureUrl(r.photo), alt: "", loading: "lazy" }) : h("span", { class: "none" }),
+    r.photo ? h("img", { src: pictureUrl(r.photo), alt: "", loading: "lazy" }) : h("span", { class: "none" }, icon("keyboard")),
     h("div", {}, h("strong", {}, formatVolume(r.value, meter.decimals)),
       h("small", {}, `${formatDate(r.at)}${r.start ? ` · ${t("newMeter")}`
         : i ? ` · + ${formatVolume(used(readings, readings[i - 1], r), meter.decimals)}` : ""}`)),
-    h("button", { type: "button", class: "plain", "aria-label": `${t("remove")} ${formatDate(r.at)}`, onclick: async () => {
-      if (!confirm(t("removeReadingAsk"))) return;
+    iconButton("delete", `${t("remove")} ${formatDate(r.at)}`, async () => {
+      if (!await ask(t("removeReadingAsk"), t("remove"), t("cancel"))) return;
       await db.deleteReading(r.id);
       render();
-    } }, "✕"))).reverse();
+    }))).reverse();
   show(meter.name, "",
-    button(t("read"), () => go(`scan/${id}`), "main"),
+    button("filled", t("read"), () => go(`scan/${id}`), "photo_camera"),
     months.length > 0 && chart(months, meter.decimals),
-    h("section", { class: "card" }, h("h2", {}, t("history")),
+    card(h("h2", {}, t("history")),
       rows.length ? h("ul", { class: "history" }, rows) : h("p", { class: "muted" }, t("noReadings"))),
-    button(t("editMeter"), () => go(`edit/${id}`)));
+    button("outlined", t("editMeter"), () => go(`edit/${id}`), "edit"));
 }
 
 // ---------------------------------------------------------------- Scan
 
+/** id is that of a meter, or "new" to set one up from the photo. */
 async function scan(id) {
-  const meter = await db.meter(id);
-  if (!meter) return swap("");
-  prepare();
-  const framing = new Framing(), label = h("p", { class: "label" }, framing.label);
+  const fresh = id === "new", meter = fresh ? null : await db.meter(id);
+  if (!meter && !fresh) return swap("");
+  if (!fresh) prepare();
+  const framing = new Framing(), label = h("p", { class: "label" }, fresh ? t("scanFirst") : framing.label);
   const tools = h("div", { class: "tools" }), problem = h("div");
   leave = () => framing.close();
-  const take = button(t("photo"), () => {
+  const next = `${fresh ? "setup" : "check"}/${id}`;
+  const take = button("filled", t("photo"), () => {
     if (!framing.ready) return;
-    const canvas = framing.capture();
-    pending = { id, canvas, result: readPhoto(canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height),
-      meter.digits + meter.decimals).then((result) => ({ result }), (error) => ({ error })) };
-    swap(`check/${id}`);
-  }, "main");
+    const canvas = framing.capture(), picture = pixels(canvas);
+    pending = { id, canvas, result: outcome(fresh ? readNewMeter(picture) : readPhoto(picture, meter.digits + meter.decimals)) };
+    swap(next);
+  }, "photo_camera");
   take.disabled = true;
   const slider = (min, max, step, value, oninput) =>
-    h("input", { type: "range", min, max, step, value, "aria-label": t("zoom"), oninput });
+    h("md-slider", { min, max, step, value, "aria-label": t("zoom"), oninput: (event) => oninput(event.target.value) });
   const file = h("input", { type: "file", accept: "image/*", hidden: true, onchange: async () => {
     if (!file.files[0]) return;
     try {
@@ -176,22 +193,24 @@ async function scan(id) {
     }
     problem.replaceChildren();
     label.textContent = framing.label;
-    take.textContent = t("use");
+    take.lastChild.textContent = t("use");
     take.disabled = false;
     let zoom = 0;
-    tools.replaceChildren(slider(0, 3, 0.02, 0, (event) => {
-      framing.zoom(Math.exp(event.target.value - zoom));
-      zoom = +event.target.value;
-    }), button(t("rotate"), () => {
+    const size = slider(0, 3, 0.02, 0, (value) => {
+      framing.zoom(Math.exp(value - zoom));
+      zoom = value;
+    });
+    tools.replaceChildren(size, iconButton("rotate_right", t("rotate"), () => {
       framing.rotate();
-      tools.firstChild.value = zoom = 0;
+      size.value = zoom = 0;
     }));
   } });
-  show(meter.name, `meter/${id}`, h("div", { class: "scan" }, framing.element, label, tools, problem, take,
-    h("div", { class: "actions" }, button(t("gallery"), () => file.click()), button(t("manual"), () => {
-      pending = { id, canvas: null, result: Promise.resolve({ result: null }) };
-      swap(`check/${id}`);
-    })), file));
+  show(fresh ? t("setupTitle") : meter.name, fresh ? "" : `meter/${id}`, framing.element, label, tools, problem, take,
+    h("div", { class: "actions" }, button("outlined", t("gallery"), () => file.click(), "image"),
+      button("outlined", t("manual"), () => {
+        pending = { id, canvas: null, result: Promise.resolve({ result: null }) };
+        swap(next);
+      }, "keyboard")), file);
   try {
     const can = await framing.startCamera();
     if (!can) return;
@@ -199,25 +218,105 @@ async function scan(id) {
     if (can.zoom?.max > can.zoom?.min) {
       const { min, max, step } = can.zoom;
       tools.append(slider(min, Math.min(max, min * 8), step || 0.1, framing.track.getSettings().zoom ?? min,
-        (event) => framing.setCamera({ zoom: +event.target.value })));
+        (value) => framing.setCamera({ zoom: value })));
     }
-    if (can.torch) {
-      const light = button(t("light"), () => {
-        light.ariaPressed = String(light.ariaPressed !== "true");
-        framing.setCamera({ torch: light.ariaPressed === "true" });
-      });
-      light.ariaPressed = "false";
-      tools.append(light);
-    }
+    if (can.torch)
+      tools.append(iconButton("flashlight_on", t("light"), null, { toggle: true, onchange: (event) =>
+        framing.setCamera({ torch: event.target.selected }) }));
   } catch {
     if (!framing.closed && !framing.photo) problem.replaceChildren(note(t("noCamera"), "bad"));
   }
 }
 
-// ---------------------------------------------------------------- Check
+// ---------------------------------------------------------------- Setup
 
-const isoDay = (date) =>
-  [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+/** A new meter with its first reading, filled in from the photo. */
+async function setup(id) {
+  const job = pending;
+  if (job?.id !== "new" || id !== "new") return swap("scan/new");
+  let left = false;
+  leave = () => (left = true);
+  let result = null, error = null;
+  if (job.canvas) {
+    show(t("setupTitle"), "scan/new", preview(job.canvas), busy(t("setupReading")));
+    ({ result, error } = await job.result);
+    if (left) return;
+  }
+
+  const taken = new Set((await db.meters()).map((meter) => meter.name));
+  let name = t("defaultName");
+  for (let i = 2; taken.has(name); i++) name = `${t("defaultName")} ${i}`;
+  const nameField = field(t("name"), { required: true, value: name, onfocus: () => nameField.select() });
+  const number = field(t("number"));
+  const date = dateField(() => update());
+  const advice = h("div"), place = h("div"), choice = h("div", { class: "pair" });
+  const save = button("filled", t("save"), store, "check");
+  let count = result?.digits.length ?? 8, after = 3, row;
+
+  // Most meters show whole cubic metres with 5 digits
+  const usual = () => Math.min(Math.max(count - 5, 0), 4);
+  function draw() {
+    after = result?.red ?? usual();
+    row = wheelRow({ count, after, result, onchange: () => update() });
+    place.replaceChildren(row.element);
+    const commas = () => numbers(Math.max(0, count - 8), Math.min(4, count - 3));
+    choice.replaceChildren(
+      select(t("total"), String(count), numbers(4, 9), (value) => change(+value)),
+      select(t("after"), String(after), commas(), (value) => {
+        after = +value;
+        row.place(after);
+      }));
+    advice.replaceChildren(!job.canvas ? note(t("type"))
+      : error ? note(t("failed"), "bad")
+        : !result?.found ? note(t("setupNotFound"), "warn")
+          : result.red === null ? note(t("setupComma"), "warn")
+            : row.certain ? note(t("setupGood"), "good") : note(t("unsure"), "warn"));
+    update();
+  }
+  /** Read the photo again when the number of digits was wrong. */
+  async function change(digits) {
+    count = digits;
+    if (job.canvas) {
+      save.disabled = true;
+      place.replaceChildren(busy(t("reading")));
+      ({ result = null, error = null } = await outcome(readPhoto(pixels(job.canvas), digits)));
+      if (left || count !== digits) return;
+    }
+    draw();
+  }
+  function update() {
+    // A meter can also be saved without a reading, but not with half of one
+    const { length } = row.text();
+    save.disabled = !(length === count || length === 0) || date.time() === null;
+  }
+  async function store() {
+    if (!nameField.reportValidity() || !nameField.value.trim()) return;
+    save.disabled = true;
+    const text = row.text();
+    const meter = { id: crypto.randomUUID(), created: Date.now(), name: nameField.value.trim(), number: number.value.trim(),
+      digits: count - after, decimals: after };
+    try {
+      const photo = await photoOf(job.canvas);
+      await db.saveMeter(meter);
+      if (text) await db.saveReading({ id: crypto.randomUUID(), meterId: meter.id, at: date.time(),
+        value: Number(text) / 10 ** after, start: false, photo });
+    } catch (problem) {
+      advice.replaceChildren(note(t("saveFailed", { error: problem.message }), "bad"));
+      save.disabled = false;
+      return;
+    }
+    navigator.storage?.persist?.(); // so that the browser does not clear it
+    pending = null;
+    toast(t("saved"));
+    swap(`meter/${meter.id}`);
+  }
+
+  show(t("setupTitle"), "scan/new", !result && preview(job.canvas), place, advice, choice, nameField, number, date.element,
+    save, button("outlined", t("again"), () => swap("scan/new"), "replay"));
+  draw();
+}
+
+// ---------------------------------------------------------------- Check
 
 async function checkReading(id) {
   const meter = await db.meter(id), job = pending;
@@ -227,57 +326,19 @@ async function checkReading(id) {
   leave = () => (left = true);
   let result = null, error = null;
   if (job.canvas) {
-    const preview = h("img", { class: "photo", alt: "", src: job.canvas.toDataURL("image/jpeg", 0.8) });
-    show(t("checkTitle"), `scan/${id}`, preview, h("p", { class: "busy", role: "status" }, t("reading")));
+    show(t("checkTitle"), `scan/${id}`, preview(job.canvas), busy(t("reading")));
     ({ result, error } = await job.result);
     if (left) return;
   }
 
-  const now = new Date();
-  const inputs = Array.from({ length: count }, (_, i) => {
-    const unsure = result && (!result.found || result.confidence[i] < SURE);
-    return h("input", {
-      inputMode: "numeric", autocomplete: "off", value: result ? String(result.digits[i]) : "",
-      class: `${i >= meter.digits ? "red" : ""} ${unsure ? "unsure" : ""}`, "aria-label": t("digit", { n: i + 1 }),
-    });
-  });
-  inputs.forEach((input, i) => {
-    input.onfocus = () => input.select();
-    input.oninput = () => {
-      // More than one digit when a number is pasted, or typed without the selection
-      const typed = input.value.replace(/\D/g, "");
-      input.value = "";
-      [...typed].slice(0, count - i).forEach((digit, k) => {
-        inputs[i + k].value = digit;
-        inputs[i + k].classList.remove("unsure");
-      });
-      if (typed) inputs[Math.min(i + typed.length, count - 1)].focus();
-      update();
-    };
-    input.onkeydown = (event) => {
-      if (event.key === "Backspace" && !input.value && i) inputs[i - 1].focus();
-    };
-  });
-  const tile = (picture) => {
-    if (!picture) return null;
-    const canvas = h("canvas", { width: picture.width, height: picture.height });
-    canvas.getContext("2d").putImageData(picture, 0, 0);
-    return canvas;
-  };
-  const wheels = h("div", { class: "wheels" }, inputs.map((input, i) =>
-    [i === meter.digits && h("span", { class: "comma" }, t("comma")),
-      h("div", {}, tile(result?.tiles[i]), input)]).flat());
-
-  const date = h("input", { type: "date", max: isoDay(now), value: isoDay(now), required: true, onchange: () => update() });
-  const replaced = h("input", { type: "checkbox", onchange: () => update() });
-  const info = h("div", { class: "info" }), save = button(t("save"), store, "main");
+  const row = wheelRow({ count, after: meter.decimals, result, onchange: update });
+  const date = dateField(update), info = h("div", { class: "info" });
+  const save = button("filled", t("save"), store, "check");
+  let replaced = false;
 
   function current() {
-    const text = inputs.map((input) => input.value).join("");
-    if (text.length !== count || !date.value || date.value > date.max) return null;
-    const [year, month, day] = date.value.split("-").map(Number);
-    const at = date.value === isoDay(now) ? now.getTime() : new Date(year, month - 1, day, 12).getTime();
-    return { at, value: Number(text) / 10 ** meter.decimals };
+    const text = row.text(), at = date.time();
+    return text.length === count && at !== null ? { at, value: Number(text) / 10 ** meter.decimals } : null;
   }
   function update() {
     const reading = current();
@@ -285,41 +346,42 @@ async function checkReading(id) {
     save.disabled = true;
     if (!reading) return;
     const { previous, next, lower, higher, unusual, used: since } = check(readings, reading);
+    if (!lower) replaced = false;
     if (previous) info.append(h("p", {}, t("previous", { value: formatVolume(previous.value, meter.decimals), date: formatDate(previous.at) })));
-    if (previous && !lower && !replaced.checked)
+    if (previous && !lower)
       info.append(h("p", { class: "strong" }, t("usedSince", { value: formatVolume(since, meter.decimals) })));
-    if (lower) info.append(note(t("lower"), "bad"), h("label", { class: "tick" }, replaced, t("replaced")));
+    if (lower) info.append(note(t("lower"), "bad"), tick(t("replaced"), replaced, (checked) => {
+      replaced = checked;
+      save.disabled = higher || !replaced;
+    }));
     if (higher) info.append(note(t("higher", { date: formatDate(next.at) }), "bad"));
     if (unusual) info.append(note(t("unusual"), "warn"));
-    if (!lower) replaced.checked = false;
-    save.disabled = higher || (lower && !replaced.checked);
+    save.disabled = higher || (lower && !replaced);
   }
   async function store() {
     const reading = current();
     if (!reading) return;
     save.disabled = true;
     try {
-      const photo = job.canvas && await new Promise((resolve) => job.canvas.toBlob(resolve, "image/jpeg", 0.8));
-      await db.saveReading({ id: crypto.randomUUID(), meterId: id, ...reading, start: replaced.checked, photo });
+      await db.saveReading({ id: crypto.randomUUID(), meterId: id, ...reading, start: replaced, photo: await photoOf(job.canvas) });
     } catch (problem) {
       info.append(note(t("saveFailed", { error: problem.message }), "bad"));
       save.disabled = false;
       return;
     }
     pending = null;
+    toast(t("saved"));
     swap(`meter/${id}`);
   }
 
-  const sure = result?.found && result.confidence.every((c) => c >= SURE);
   const advice = !job.canvas ? note(t("type"))
     : error ? note(t("failed"), "bad")
       : !result?.found ? note(t("notFound", { count }), "warn")
-        : sure ? note(t("good")) : note(t("unsure"), "warn");
-  show(t("checkTitle"), `scan/${id}`,
-    job.canvas && !result && h("img", { class: "photo", alt: "", src: job.canvas.toDataURL("image/jpeg", 0.8) }),
-    wheels, advice, field(t("date"), date), info, save, button(t("again"), () => swap(`scan/${id}`)));
+        : row.certain ? note(t("good"), "good") : note(t("unsure"), "warn");
+  show(t("checkTitle"), `scan/${id}`, !result && preview(job.canvas), row.element, advice, date.element, info, save,
+    button("outlined", t("again"), () => swap(`scan/${id}`), "replay"));
   update();
-  if (!result) inputs[0].focus();
+  if (!result) row.focus();
 }
 
 // ---------------------------------------------------------------- Message
@@ -330,80 +392,66 @@ async function message() {
     const readings = sorted(await db.readings(meter.id)), latest = readings.at(-1);
     if (latest) entries.push({ meter, readings, latest, from: compareWith(readings, latest), use: true });
   }
-  if (!entries.length) return show(t("message"), "", note(t("nothing")));
-  const text = h("textarea", { rows: 9 });
-  const number = h("input", { type: "tel", value: setting("phone"), autocomplete: "off", placeholder: "+49 …", oninput: () => {
-    if (phone(number.value) === null) return;
-    localStorage.setItem("phone", number.value.trim());
-    wrong.hidden = true;
-  }, onchange: () => (wrong.hidden = phone(number.value) !== null) });
-  const wrong = note(t("badNumber"), "bad"), chosen = () => entries.filter((entry) => entry.use);
-  wrong.hidden = true;
-  const language = h("select", { onchange: () => {
-    localStorage.setItem("messageLanguage", language.value);
-    write();
-  } }, [["", t("likeApp")], ...languages].map(([value, name]) =>
-    h("option", { value, selected: value === setting("messageLanguage") }, name)));
+  if (!entries.length) return show(t("message"), null, note(t("nothing")));
+  let language = setting("messageLanguage");
+  const text = field(t("text"), { type: "textarea", rows: 6 });
+  const valid = () => phone(number.value) !== null;
+  const number = field(t("forWhom"), { type: "tel", value: setting("phone"), autocomplete: "off", supportingText: t("forWhomHint"),
+    errorText: t("badNumber"), oninput: () => {
+      if (!valid()) return;
+      localStorage.setItem("phone", number.value.trim());
+      number.error = false;
+    }, onchange: () => (number.error = !valid()) });
+  const chosen = () => entries.filter((entry) => entry.use);
   const write = () => {
-    text.value = compose(chosen(), language.value);
+    text.value = compose(chosen(), language);
     text.rows = Math.max(text.value.split("\n").length + 1, 5);
   };
   const choices = entries.map((entry) => {
     const { meter, readings, latest } = entry, earlier = readings.filter((r) => r.at < latest.at).reverse();
-    const from = earlier.length > 0 && h("select", { "aria-label": `${t("from")} (${meter.name})`, onchange: () => {
-      entry.from = earlier[from.selectedIndex];
-      write();
-    } }, earlier.map((r) => h("option", { selected: r.id === entry.from.id },
-      `${t("from")} ${formatDate(r.at)}: ${formatVolume(r.value, meter.decimals)}`)));
-    return h("div", { class: "choice" }, h("label", { class: "tick" },
-      h("input", { type: "checkbox", checked: true, onchange: (event) => {
-        entry.use = event.target.checked;
-        write();
-      } }), `${meter.name}, ${formatDate(latest.at)}`), from);
+    return h("div", { class: "choice" },
+      tick(`${meter.name}, ${formatDate(latest.at)}`, true, (checked) => write(entry.use = checked)),
+      earlier.length > 0 && select(t("from"), entry.from.id,
+        earlier.map((r) => [r.id, `${formatDate(r.at)}: ${formatVolume(r.value, meter.decimals)}`]),
+        (id) => write(entry.from = earlier.find((r) => r.id === id))));
   });
   const open = () => {
-    const to = phone(number.value);
-    wrong.hidden = to !== null;
-    if (to !== null && text.value.trim()) window.open(link(to, text.value), "_blank", "noopener");
+    number.error = !valid();
+    if (valid() && text.value.trim()) window.open(link(phone(number.value), text.value), "_blank", "noopener");
   };
   const photos = () => chosen().filter(({ latest }) => latest.photo).map(({ meter, latest }) =>
     new File([latest.photo], `${meter.name.replace(/[^\p{L}\p{N}]+/gu, "-")}-${isoDay(new Date(latest.at))}.jpg`, { type: "image/jpeg" }));
   const share = navigator.canShare?.({ files: [new File([""], "a.jpg", { type: "image/jpeg" })] })
-    && entries.some(({ latest }) => latest.photo) && button(t("share"), async () => {
+    && entries.some(({ latest }) => latest.photo) && button("outlined", t("share"), async () => {
     try {
       const files = photos();
       await navigator.share(files.length ? { files, text: text.value } : { text: text.value });
     } catch (error) {
-      if (error.name !== "AbortError") main.append(note(String(error.message), "bad"));
+      if (error.name !== "AbortError") toast(String(error.message));
     }
-  });
-  const copy = button(t("copy"), async () => {
+  }, "share");
+  const copy = button("outlined", t("copy"), async () => {
     await navigator.clipboard.writeText(text.value);
-    copy.textContent = t("copied");
-    setTimeout(() => (copy.textContent = t("copy")), 2000);
-  });
+    toast(t("copied"));
+  }, "content_copy");
   write();
-  show(t("message"), "", choices, entries.some(({ from }) => !from) && note(t("needTwo")),
-    field(t("messageLanguage"), language), field(t("text"), text), field(t("forWhom"), number, t("forWhomHint")), wrong,
-    button(t("open"), open, "main"), h("div", { class: "actions" }, share, copy));
+  show(t("message"), null, choices, entries.some(({ from }) => !from) && note(t("needTwo")),
+    select(t("messageLanguage"), language, [["", t("likeApp")], ...languages], (value) => {
+      localStorage.setItem("messageLanguage", language = value);
+      write();
+    }), text, number, button("filled", t("open"), open, "chat"), h("div", { class: "actions" }, share, copy));
 }
 
 // ---------------------------------------------------------------- Settings
 
 function settings() {
-  const language = h("select", { onchange: () => {
-    localStorage.setItem("language", language.value);
-    start();
-  } }, [["", t("auto")], ...languages].map(([value, name]) =>
-    h("option", { value, selected: value === setting("language") }, name)));
-  const status = h("div");
   const file = h("input", { type: "file", accept: "application/json,.json", hidden: true, onchange: async () => {
     const chosen = file.files[0];
     if (!chosen) return;
     try {
-      status.replaceChildren(note(t("imported", { n: await db.restore(await chosen.text()) }), "fine"));
+      toast(t("imported", { n: await db.restore(await chosen.text()) }));
     } catch {
-      status.replaceChildren(note(t("badBackup"), "bad"));
+      toast(t("badBackup"));
     }
     file.value = "";
   } });
@@ -412,19 +460,25 @@ function settings() {
     h("a", { href: url, download: `water-meter-${isoDay(new Date())}.json` }).click();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   };
-  show(t("settings"), "", field(t("language"), language),
-    h("section", { class: "card" }, h("h2", {}, t("data")), h("p", {}, t("dataText")),
-      h("div", { class: "actions" }, button(t("export"), save), button(t("import"), () => file.click())), status, file),
+  show(t("settings"), null,
+    select(t("language"), setting("language"), [["", t("auto")], ...languages], (value) => {
+      localStorage.setItem("language", value);
+      start();
+    }),
+    card(h("h2", {}, t("data")), h("p", {}, t("dataText")),
+      h("div", { class: "actions" }, button("filled-tonal", t("export"), save, "download"),
+        button("filled-tonal", t("import"), () => file.click(), "upload")), file),
     h("a", { href: "licences.txt", class: "muted" }, t("licences")));
 }
 
 // ---------------------------------------------------------------- Start
 
-const screens = { "": home, meter: showMeter, edit: editMeter, scan, check: checkReading, message, settings };
+const screens = { "": home, meter: showMeter, edit: editMeter, scan, setup, check: checkReading, message, settings };
 
 async function render() {
   leave();
   leave = () => {};
+  clearToast();
   const old = [...urls];
   urls.clear();
   const [name, id] = location.hash.slice(2).split("/");

@@ -1,6 +1,12 @@
 // Texts in English, German and Romanian, and numbers and dates in the same language.
 
 const en = {
+  scanFirst: "Take a photo of the number row. The app fills in the meter, and you only correct what is wrong.",
+  setupTitle: "New meter", setupReading: "Looking for the numbers and the comma… This can take up to half a minute.",
+  setupGood: "Compare the numbers and the comma with the photo, then save.",
+  setupComma: "Please check where the comma is. The red digits come after it.",
+  setupNotFound: "The row of numbers was not clearly found. Please check the number of digits and every digit, or take the photo again closer.",
+  total: "Number of digits", after: "After the comma", defaultName: "Water meter", meters: "Meters", messageTab: "Message", saved: "Saved",
   title: "Water meter", read: "Read meter", message: "Monthly message", settings: "Settings", back: "Back",
   welcome: "Read your water meters with the camera",
   welcomeText: "Take a photo, check the number, and send the monthly consumption with WhatsApp. Photos and readings stay on this phone.",
@@ -40,6 +46,12 @@ const en = {
 };
 
 const de = {
+  scanFirst: "Fotografiere die Zahlenreihe. Die App füllt den Zähler aus, und du korrigierst nur, was nicht stimmt.",
+  setupTitle: "Neuer Zähler", setupReading: "Zahlen und Komma werden gesucht… Das kann bis zu einer halben Minute dauern.",
+  setupGood: "Bitte Zahlen und Komma mit dem Foto vergleichen und speichern.",
+  setupComma: "Bitte prüfen, wo das Komma steht. Die roten Ziffern kommen danach.",
+  setupNotFound: "Die Zahlenreihe wurde nicht eindeutig gefunden. Bitte die Anzahl der Stellen und alle Ziffern prüfen oder das Foto näher wiederholen.",
+  total: "Anzahl der Stellen", after: "Nach dem Komma", defaultName: "Wasserzähler", meters: "Zähler", messageTab: "Nachricht", saved: "Gespeichert",
   title: "Wasserzähler", read: "Zähler ablesen", message: "Monatsnachricht", settings: "Einstellungen", back: "Zurück",
   welcome: "Wasserzähler mit der Kamera ablesen",
   welcomeText: "Foto machen, Zahl prüfen und den Monatsverbrauch per WhatsApp senden. Fotos und Zählerstände bleiben auf diesem Handy.",
@@ -79,6 +91,12 @@ const de = {
 };
 
 const ro = {
+  scanFirst: "Fotografiază rândul de cifre. Aplicația completează datele contorului, iar tu corectezi doar ce nu este bine.",
+  setupTitle: "Contor nou", setupReading: "Se caută cifrele și virgula… Poate dura până la jumătate de minut.",
+  setupGood: "Compară cifrele și virgula cu fotografia, apoi salvează.",
+  setupComma: "Verifică unde este virgula. Cifrele roșii sunt după ea.",
+  setupNotFound: "Rândul de cifre nu a fost găsit clar. Verifică numărul de cifre și fiecare cifră sau fă din nou fotografia, mai de aproape.",
+  total: "Număr de cifre", after: "După virgulă", defaultName: "Contor de apă", meters: "Contoare", messageTab: "Mesaj", saved: "Salvat",
   title: "Contor de apă", read: "Citește contorul", message: "Mesaj lunar", settings: "Setări", back: "Înapoi",
   welcome: "Citește contoarele de apă cu camera",
   welcomeText: "Fă o fotografie, verifică numărul și trimite consumul lunar pe WhatsApp. Fotografiile și citirile rămân pe acest telefon.",
