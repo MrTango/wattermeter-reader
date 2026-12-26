@@ -67,10 +67,11 @@ export async function backup() {
 export async function restore(text) {
   const data = JSON.parse(text);
   if (data?.format !== "water-meter-backup" || data.version !== 1) throw new Error("Not a backup");
-  const list = data.meters.map(({ id, name, number, digits, decimals, created }) => {
+  const list = data.meters.map(({ id, name, number, digits, decimals, red, created }) => {
     if (typeof id !== "string" || !(digits >= 3 && digits <= 8) || !(decimals >= 0 && decimals <= 4))
       throw new Error("Not a backup");
-    return { id, name: String(name), number: String(number ?? ""), digits, decimals, created: Number(created) };
+    return { id, name: String(name), number: String(number ?? ""), digits, decimals,
+      red: typeof red === "boolean" ? red : undefined, created: Number(created) };
   });
   const values = data.readings.map(({ id, meterId, at, value, start, photo }) => {
     if (typeof id !== "string" || !Number.isFinite(at) || !Number.isFinite(value)) throw new Error("Not a backup");

@@ -1,7 +1,7 @@
 // Reads photos away from the page, so that the page stays responsive.
 import { fromRGBA } from "./image.js";
 import { Net } from "./net.js";
-import { Reader, redWheels, wheelBox } from "./reader.js";
+import { Reader, wheelBox } from "./reader.js";
 
 const bytes = async (name) => {
   const response = await fetch(new URL(name, import.meta.url));
@@ -25,11 +25,11 @@ function tile(result, i) {
   return new ImageData(data, wide, tall);
 }
 
-onmessage = async ({ data: { id, picture, digits } }) => {
+onmessage = async ({ data: { id, picture, digits, after } }) => {
   try {
-    const result = (await ready).readMeter(fromRGBA(picture), digits);
+    const result = (await ready).readMeter(fromRGBA(picture), digits, after);
     postMessage({ id, result: result && {
-      digits: result.digits, confidence: result.confidence, found: result.found, red: redWheels(result),
+      digits: result.digits, confidence: result.confidence, found: result.found, fits: result.fits, red: result.red,
       tiles: result.digits.map((_, i) => tile(result, i)),
     } });
   } catch (error) {

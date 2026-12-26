@@ -88,6 +88,7 @@ const server = createServer((request, response) => {
   await shot("setup");
   await choose("Nach dem Komma", "2");
   assert.equal(await comma(), 2);
+  await page.getByText("Das Foto zeigt 3 rote Ziffern").waitFor();
   await choose("Anzahl der Stellen", "7");
   await page.waitForFunction(() => document.querySelectorAll(".wheels input").length === 7, null, { timeout: 60000 });
   await page.getByText("nicht eindeutig gefunden").waitFor();
@@ -163,6 +164,29 @@ const server = createServer((request, response) => {
   await page.locator(".wheels input").first().waitFor({ timeout: 60000 });
   console.log(`Photo: ${await number()}`);
   await shot("check-photo");
+
+  // Photos that do not match the settings of the meter are not used
+  const setMeter = async (before, after) => {
+    await page.goto(`${address}#/`);
+    await page.getByText("Küche kalt").click();
+    await press("Zähler bearbeiten");
+    await choose("Stellen vor dem Komma", before);
+    await choose("Stellen nach dem Komma (rot)", after);
+    await save().click();
+    await page.getByText("Zähler ablesen").waitFor();
+  };
+  for (const [before, after, problem, name] of [["6", "2", "Das Foto zeigt 3 rote Ziffern", "wrong-comma"],
+    ["3", "3", "nicht eindeutig genau 6 Stellen", "wrong-length"]]) {
+    await setMeter(before, after);
+    await press("Zähler ablesen");
+    await cameraReady();
+    await press("Foto machen");
+    await page.getByText(problem).waitFor({ timeout: 60000 });
+    assert.equal(await number(), "");
+    assert.equal(await save().isDisabled(), true);
+    await shot(name);
+  }
+  await setMeter("5", "3");
 
   await page.goto(`${address}#/`);
   await page.getByText("941,690 m³").waitFor();

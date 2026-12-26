@@ -107,7 +107,8 @@ async function editMeter(id) {
   draw();
   const save = async () => {
     if (!name.reportValidity() || !name.value.trim()) return;
-    await db.saveMeter({ ...old, name: name.value.trim(), number: number.value.trim(), digits, decimals });
+    await db.saveMeter({ ...old, name: name.value.trim(), number: number.value.trim(), digits, decimals,
+      red: decimals === old.decimals ? old.red : undefined });
     swap(`meter/${id}`);
   };
   show(t("editMeter"), `meter/${id}`, name, number,
@@ -180,7 +181,7 @@ async function scan(id) {
     take.disabled = true;
     const canvas = await framing.capture(), picture = pixels(canvas);
     if (framing.closed) return;
-    pending = { id, canvas, result: outcome(fresh ? readNewMeter(picture) : readPhoto(picture, meter.digits + meter.decimals)) };
+    pending = { id, canvas, result: outcome(fresh ? readNewMeter(picture) : readPhoto(picture, meter.digits + meter.decimals, meter.red === false ? null : meter.decimals)) };
     swap(next);
   }, "photo_camera");
   take.disabled = true;
@@ -288,13 +289,18 @@ async function setup(id) {
       select(t("after"), String(after), commas(), (value) => {
         after = +value;
         row.place(after);
+        advise();
       }));
+    advise();
+    update();
+  }
+  function advise() {
     advice.replaceChildren(!job.canvas ? note(t("type"))
       : error ? note(t("failed"), "bad")
         : !result?.found ? note(t("setupNotFound"), "warn")
           : result.red === null ? note(t("setupComma"), "warn")
-            : row.certain ? note(t("setupGood"), "good") : note(t("unsure"), "warn"));
-    update();
+            : result.red !== after ? note(t("setupRed", { red: result.red, after }), "warn")
+              : row.certain ? note(t("setupGood"), "good") : note(t("unsure"), "warn"));
   }
   /** Read the photo again when the number of digits was wrong. */
   async function change(digits) {
@@ -317,7 +323,9 @@ async function setup(id) {
     save.disabled = true;
     const text = row.text();
     const meter = { id: crypto.randomUUID(), created: Date.now(), name: nameField.value.trim(), number: number.value.trim(),
-      digits: count - after, decimals: after };
+      digits: count - after, decimals: after,
+      // Later photos must show the same red digits, unless the colors mean something else on this meter
+      red: result?.found && result.red !== null ? result.red === after : undefined };
     try {
       const photo = await photoOf(job.canvas);
       await db.saveMeter(meter);
@@ -347,14 +355,23 @@ async function checkReading(id) {
   const count = meter.digits + meter.decimals, readings = await db.readings(id);
   let left = false;
   leave = () => (left = true);
-  let result = null, error = null;
+  let result = null, error = null, wrong = null;
   if (job.canvas) {
     show(t("checkTitle"), `scan/${id}`, preview(job.canvas), busy(t("reading")));
     ({ result, error } = await job.result);
     if (left) return;
   }
 
-  const row = wheelRow({ count, after: meter.decimals, result, onchange: update });
+  // A row with another length, or with the comma at another place, is not a reading of this meter
+  const { decimals } = meter, red = result?.red ?? null;
+  if (job.canvas && !error) {
+    if (!result?.fits) wrong = t("wrongCount", { count });
+    else if (meter.red !== false && red !== null && red !== decimals) wrong = t("wrongRed", { red, after: decimals });
+    else if (meter.red && red === null) wrong = t("noRed"); // seen in an earlier photo
+  }
+  if (wrong) result = null;
+
+  const row = wheelRow({ count, after: decimals, result, onchange: update });
   const date = dateField(update), info = h("div", { class: "info" });
   const save = button("filled", t("save"), store, "check");
   let replaced = false;
@@ -386,6 +403,7 @@ async function checkReading(id) {
     if (!reading) return;
     save.disabled = true;
     try {
+      if (meter.red === undefined && result && red === decimals && decimals) await db.saveMeter({ ...meter, red: true });
       await db.saveReading({ id: crypto.randomUUID(), meterId: id, ...reading, start: replaced, photo: await photoOf(job.canvas) });
     } catch (problem) {
       info.append(note(t("saveFailed", { error: problem.message }), "bad"));
@@ -399,12 +417,12 @@ async function checkReading(id) {
 
   const advice = !job.canvas ? note(t("type"))
     : error ? note(t("failed"), "bad")
-      : !result?.found ? note(t("notFound", { count }), "warn")
+      : wrong ? note(wrong, "bad")
         : row.certain ? note(t("good"), "good") : note(t("unsure"), "warn");
   show(t("checkTitle"), `scan/${id}`, !result && preview(job.canvas), row.element, advice, date.element, info, save,
-    button("outlined", t("again"), () => swap(`scan/${id}`), "replay"));
+    button(wrong ? "filled" : "outlined", t("again"), () => swap(`scan/${id}`), "replay"));
   update();
-  if (!result) row.focus();
+  if (!result && !wrong) row.focus();
 }
 
 // ---------------------------------------------------------------- Message

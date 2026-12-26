@@ -16,9 +16,9 @@ function open() {
   };
   worker.onerror = () => fail(new Error("The worker stopped"));
   return {
-    read: (picture, digits) => new Promise((resolve, reject) => {
+    read: (picture, digits, after = null) => new Promise((resolve, reject) => {
       waiting.set(++count, { resolve, reject });
-      worker.postMessage({ id: count, picture, digits });
+      worker.postMessage({ id: count, picture, digits, after });
     }),
     close: () => {
       worker.terminate();
@@ -27,26 +27,35 @@ function open() {
   };
 }
 
-let ready = null;
-
-/** Load the network ahead of time. */
-export const prepare = () => (ready ??= open());
-
-/** Read a meter with a known number of digits. */
-export async function readPhoto(picture, digits) {
-  const worker = prepare();
-  try {
-    return await worker.read(picture, digits);
-  } catch (error) {
-    worker.close(); // a new one can load what was missing
-    if (ready === worker) ready = null;
-    throw error;
-  }
-}
-
 // A part of a row often looks like a shorter row, but nothing like a longer one, so the
 // longest row that is certain is the right one.
 const COUNTS = [9, 8, 7, 6, 5, 4];
+
+let ready = null;
+
+/** Load the network ahead of time. */
+export const prepare = () => (ready ??= [open(), open()]);
+
+/**
+ * Read a meter with a known number of digits, of which the last ones are red if after is
+ * given. The result does not fit when the photo shows a longer row.
+ */
+export async function readPhoto(picture, digits, after) {
+  const workers = prepare(), [first, second] = workers;
+  const longer = async () => {
+    for (const count of COUNTS.filter((n) => n > digits && n <= digits + 2))
+      if ((await second.read(picture, count))?.found) return true;
+    return false;
+  };
+  try {
+    const [result, more] = await Promise.all([first.read(picture, digits, after), longer()]);
+    return result && more ? { ...result, fits: false, found: false } : result;
+  } catch (error) {
+    for (const worker of workers) worker.close(); // new ones can load what was missing
+    if (ready === workers) ready = null;
+    throw error;
+  }
+}
 
 /** Read a meter with an unknown number of digits. */
 export async function readNewMeter(picture) {

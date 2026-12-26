@@ -381,12 +381,29 @@ export class Reader {
     return wheel(0) && wheel(count - 1) && !beside(-1) && !beside(count);
   }
 
+  /** Read the wheels in a row, or return null when a part of it is outside of the picture. */
+  _row(picture, quad, digits) {
+    if (quad.some(([x, y]) => !(x >= 0 && y >= 0 && x <= picture.w && y <= picture.h))) return null;
+    const { row, view } = this._view(picture, quad, digits);
+    const read = row.boxes.map((_, i) => this._wheel(view, row, i));
+    const shares = read.map((wheel) => Math.max(...wheel.shares.slice(0, NOT_A_DIGIT)));
+    const text = read.map((wheel, i) => wheel.shares.indexOf(shares[i]));
+    const score = Math.min(...shares.slice(0, -1)), fits = this._fits(view, row);
+    if (this._still(view, row.boxes[digits - 1])[text[digits - 1]] < STILL)
+      shares[digits - 1] = Math.min(shares[digits - 1], 0.5); // it is turning
+    return { digits: text, confidence: shares, corners: quad, score, fits, found: fits && score >= READABLE,
+      red: redWheels({ view, row }), view, row, places: read.map((wheel) => wheel.places), doubts: read.map((wheel) => wheel.doubt) };
+  }
+
   /**
-   * Read the row with this many wheels. Returns null when there is none, else the
-   * digits with a confidence for each, the corners in the photo, and in "found"
-   * whether the row itself is certain.
+   * Read the row with this many wheels, of which the last ones are red when "after" is
+   * given. Returns null when there is none, else the digits with a confidence for each,
+   * the corners in the photo, and
+   * - fits: the row has exactly this many wheels
+   * - red: the number of red wheels at its end, or null when that is not clear
+   * - found: it fits, and every digit can be read
    */
-  readMeter(picture, digits) {
+  readMeter(picture, digits, after = null) {
     const finest = ((digits * WIDTH) / picture.w) * 2 ** ((SIZES - 1) / 2);
     const results = [];
     for (const { good, quad: start } of this._candidates(picture, digits, finest).slice(0, 2)) {
@@ -394,20 +411,17 @@ export class Reader {
       let quad = this._snap(picture, start, digits);
       const shift = this._missed(picture, quad, digits);
       if (shift) quad = this._snap(picture, this._slide(quad, digits, shift), digits);
-      if (quad.some(([x, y]) => !(x >= 0 && y >= 0 && x <= picture.w && y <= picture.h))) continue;
-      const { row, view } = this._view(picture, quad, digits);
-      const read = row.boxes.map((_, i) => this._wheel(view, row, i));
-      const wheels = read.map((wheel) => wheel.shares), places = read.map((wheel) => wheel.places);
-      const doubts = read.map((wheel) => wheel.doubt);
-      const shares = wheels.map((wheel) => Math.max(...wheel.slice(0, NOT_A_DIGIT)));
-      const score = Math.min(...shares.slice(0, -1));
-      const found = score >= READABLE && this._fits(view, row);
-      const text = wheels.map((wheel, i) => wheel.indexOf(shares[i]));
-      if (this._still(view, row.boxes[digits - 1])[text[digits - 1]] < STILL)
-        shares[digits - 1] = Math.min(shares[digits - 1], 0.5); // it is turning
-      results.push({ digits: text, confidence: shares, corners: quad, score, found, view, row, places, doubts });
+      const result = this._row(picture, quad, digits);
+      if (!result) continue;
+      results.push(result);
+      // With too few or too many red wheels, the row can be some wheels aside
+      if (!result.fits && after && result.red && result.red !== after) {
+        const other = this._row(picture, this._snap(picture, this._slide(quad, digits, after - result.red), digits), digits);
+        if (other) results.push(other);
+      }
     }
-    results.sort((a, b) => b.found - a.found || b.score - a.score);
+    const matches = ({ red }) => (after === null || red === null ? 0 : red === after ? 1 : -1);
+    results.sort((a, b) => b.fits - a.fits || matches(b) - matches(a) || b.found - a.found || b.score - a.score);
     const [result = null, other] = results;
     // The network can be sure and wrong, but rarely in the same way for two placements
     result?.digits.forEach((digit, i) => {
