@@ -333,6 +333,39 @@ export class Reader {
       k !== digit && range(21).reduce((sum, i) => sum + shown[i * CLASSES + k], 0) >= 2.5);
   }
 
+  /**
+   * Return the box of a wheel moved so that its digit is in the middle, or null when the
+   * digit does not stand out. A 1 is often printed at the right of its wheel, and the
+   * network can take it for a 3 then.
+   */
+  _centered(view, row, i) {
+    const [x, y, w, h] = row.boxes[i];
+    // The digit can touch the frame above or below, so cut more of that away each time
+    for (const [size, down] of [[1.5, 0], [1.2, 0], [1, 0], [0.85, 0], [0.85, 0.15], [0.85, -0.15]]) {
+      const wide = Math.round(Math.min(row.pitch, w * 1.6)), tall = Math.round(h * size);
+      const left = Math.round(x + (w - wide) / 2), top = Math.round(y + down * h + (h - tall) / 2);
+      const digit = glyph(view, left, top, wide, tall, w, h);
+      if (digit) return Object.assign([left + digit.x - w / 2, top + digit.y - h / 2, w, h], { whole: digit.whole });
+    }
+    return null;
+  }
+
+  /** Read a wheel in its box and with its digit in the middle, and return the better one. */
+  _wheel(view, row, i) {
+    const box = row.boxes[i], here = this._steady(view, box), centered = this._centered(view, row, i);
+    const plain = { shares: here, places: [box] };
+    if (!centered) return plain;
+    const aside = [centered[0], ...box.slice(1)];
+    const moved = { shares: here, places: [box, centered] };
+    if (Math.abs(centered[0] - box[0]) < box[2] * 0.05) return moved;
+    const there = this._steady(view, aside), top = (shares) => Math.max(...shares.slice(0, NOT_A_DIGIT));
+    const same = there.indexOf(top(there)) === here.indexOf(top(here));
+    if (top(there) < READABLE || (same && top(there) < top(here))) return moved;
+    // A part of a digit has another middle, and can look like another digit there
+    if (!same && centered.whole < 0.9) return { ...moved, doubt: true };
+    return { shares: there, places: [aside, centered] };
+  }
+
   /** Check for a wheel at both ends of the row and none next to it. */
   _fits(view, row) {
     const count = row.boxes.length, flat = PROOF.map(Math.sign), across = [-0.2, 0, 0.2];
@@ -363,20 +396,22 @@ export class Reader {
       if (shift) quad = this._snap(picture, this._slide(quad, digits, shift), digits);
       if (quad.some(([x, y]) => !(x >= 0 && y >= 0 && x <= picture.w && y <= picture.h))) continue;
       const { row, view } = this._view(picture, quad, digits);
-      const wheels = row.boxes.map((box) => this._steady(view, box));
+      const read = row.boxes.map((_, i) => this._wheel(view, row, i));
+      const wheels = read.map((wheel) => wheel.shares), places = read.map((wheel) => wheel.places);
+      const doubts = read.map((wheel) => wheel.doubt);
       const shares = wheels.map((wheel) => Math.max(...wheel.slice(0, NOT_A_DIGIT)));
       const score = Math.min(...shares.slice(0, -1));
       const found = score >= READABLE && this._fits(view, row);
       const text = wheels.map((wheel, i) => wheel.indexOf(shares[i]));
       if (this._still(view, row.boxes[digits - 1])[text[digits - 1]] < STILL)
         shares[digits - 1] = Math.min(shares[digits - 1], 0.5); // it is turning
-      results.push({ digits: text, confidence: shares, corners: quad, score, found, view, row });
+      results.push({ digits: text, confidence: shares, corners: quad, score, found, view, row, places, doubts });
     }
     results.sort((a, b) => b.found - a.found || b.score - a.score);
     const [result = null, other] = results;
     // The network can be sure and wrong, but rarely in the same way for two placements
     result?.digits.forEach((digit, i) => {
-      if (this._ambiguous(result.view, result.row.boxes[i], digit))
+      if (result.doubts[i] || result.places[i].every((box) => this._ambiguous(result.view, box, digit)))
         result.confidence[i] = Math.min(result.confidence[i], 0.5);
     });
     const middle = ({ row, corners }, i) =>
@@ -388,6 +423,51 @@ export class Reader {
     });
     return result;
   }
+}
+
+/**
+ * Find the digit in a part of the row, for wheels with digits of about w x h with their
+ * border. Returns the middle of it, or null when nothing there looks like one digit.
+ */
+function glyph(view, left, top, wide, tall, w, h) {
+  const gray = new Float32Array(wide * tall), inner = [];
+  for (let r = 0; r < tall; r++)
+    for (let c = 0; c < wide; c++) {
+      const at = ((top + r) * view.w + left + c) * 3;
+      const v = 0.299 * view.d[at] + 0.587 * view.d[at + 1] + 0.114 * view.d[at + 2];
+      gray[r * wide + c] = v;
+      if (Math.abs(r - tall / 2) < h * 0.4) inner.push(v);
+    }
+  // The wheel covers most of the box, and the digit is brighter or darker than it
+  const wheel = median(inner), few = Math.ceil(inner.length / 20);
+  const bright = inner.at(-few) - wheel, dark = wheel - inner[few - 1];
+  const contrast = Math.max(bright, dark), sign = bright > dark ? 1 : -1;
+  if (contrast < 15) return null;
+  const ink = gray.map((v) => ((v - wheel) * sign > contrast / 2 ? 1 : 0));
+  const all = Float32Array.from(ink);
+  let digit = null;
+  for (let start = 0; start < ink.length; start++) {
+    if (!ink[start]) continue;
+    let x0 = wide, x1 = 0, y0 = tall, y1 = 0, size = 0;
+    const open = [start];
+    ink[start] = 0;
+    while (open.length) {
+      const at = open.pop(), r = Math.floor(at / wide), c = at % wide;
+      x0 = Math.min(x0, c), x1 = Math.max(x1, c + 1), y0 = Math.min(y0, r), y1 = Math.max(y1, r + 1);
+      size++;
+      for (const [next, inside] of [[at - 1, c > 0], [at + 1, c < wide - 1], [at - wide, r > 0], [at + wide, r < tall - 1]])
+        if (inside && ink[next]) {
+          ink[next] = 0;
+          open.push(next);
+        }
+    }
+    const x = (x0 + x1) / 2, y = (y0 + y1) / 2;
+    // Not the frame around the wheel, dirt, or a part of the next digit
+    if (y1 - y0 > h * 0.5 && y1 - y0 < h * 1.15 && x1 - x0 > w * 0.12 && x1 - x0 < w * 1.1 && x0 > 0 && x1 < wide
+      && Math.abs(y - tall / 2) < h * 0.35 && Math.abs(x - wide / 2) < w * 0.35 && size > (digit?.size ?? 0)) digit = { x, y, size, y0, y1 };
+  }
+  if (digit) digit.whole = digit.size / all.subarray(digit.y0 * wide, digit.y1 * wide).reduce((sum, v) => sum + v, 0);
+  return digit;
 }
 
 /** Return the box around a wheel that shows its digit and a little of its frame. */
