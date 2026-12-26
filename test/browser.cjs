@@ -289,6 +289,12 @@ const server = createServer((request, response) => {
   await page.screenshot({ path: join(out, `${++shots}-home.png`) });
   await page.emulateMedia({ colorScheme: "dark" });
   await shot("home-dark");
+  await page.locator(".area a").first().click();
+  await page.getByText("Verbrauch pro Monat").waitFor();
+  await shot("meter-dark");
+
+  await page.goto(`${address}#/`);
+  await page.getByText("941,690 m³").waitFor();
   await page.emulateMedia({ colorScheme: "light" });
 
   // A phone that first offers its zoom lens, and changes the lens with the camera's zoom

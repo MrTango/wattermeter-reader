@@ -123,7 +123,7 @@ async function home() {
   const entries = await Promise.all(meters.map(async (meter) => ({ meter, readings: sorted(await db.readings(meter.id)) })));
   const about = ({ meter, readings }) => {
     const latest = readings.at(-1), from = latest && compareWith(readings, latest);
-    return h("section", { class: "meter" },
+    return card(
       h("a", { href: `#/meter/${meter.id}`, class: "about" },
         (meter.kind || meter.number) && h("h3", { class: meter.kind }, meter.kind && icon("water_drop"),
           h("span", {}, [meter.kind && t(meter.kind), meter.number].filter(Boolean).join(" · "))),
@@ -133,7 +133,8 @@ async function home() {
           `+ ${formatVolume(used(readings, from, latest), meter.decimals)} ${t("since", { date: formatDate(from.at) })}`)),
       button("filled", t("read"), () => go(`scan/${meter.id}`), "photo_camera"));
   };
-  show(t("title"), null, byArea(entries, ({ meter }) => meter).map(({ area, list }) => card(h("h2", {}, area), list.map(about))),
+  show(t("title"), null, byArea(entries, ({ meter }) => meter).map(({ area, list }) => 
+    h("section", { class: "area" }, h("h2", {}, area), list.map(about))),
     h("md-fab", { class: "fab", label: t("addMeter"), variant: "primary", onclick: () => go("scan/new") }, icon("add", "icon")));
 }
 
